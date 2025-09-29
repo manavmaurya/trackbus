@@ -1,0 +1,895 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Passenger — Bus Tracker (ETA added)</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    /* ========== THEME VARIABLES ========== */
+    :root{
+      --bg-0: #f6f7fb;
+      --bg-1: #ffffff;
+      --panel-glass: rgba(255,255,255,0.78);
+      --panel-surface: rgba(255,255,255,0.92);
+      --muted: #6b7280;
+      --accent: #0a84ff;
+      --accent-strong: #006be6;
+      --card-shadow: 0 10px 40px rgba(6,10,24,0.08);
+      --radius: 12px;
+      --text: #07122a;
+      --subtle: rgba(7,18,42,0.06);
+      --glass-blur: 8px;
+      --route-color: #0a84ff;
+      --station-fill: #60a5fa;
+      --station-stroke: #07122a;
+      --bus-color: #0a84ff;
+    }
+
+    body.dark {
+      --bg-0: #06070a;
+      --bg-1: #07101a;
+      --panel-glass: rgba(18,20,24,0.72);
+      --panel-surface: rgba(24,26,30,0.86);
+      --muted: #9aa4b2;
+      --accent: #55b6ff;
+      --accent-strong: #72c7ff;
+      --card-shadow: 0 10px 40px rgba(0,0,0,0.6);
+      --text: #e6eef8;
+      --subtle: rgba(255,255,255,0.04);
+      --glass-blur: 12px;
+      --route-color: #7fd4ff;
+      --station-fill: #2aa7ff;
+      --station-stroke: #e6eef8;
+      --bus-color: #7fd4ff;
+    }
+
+    /* ========== BASE ========== */
+    html,body{height:100%;margin:0;font-family: -apple-system, "SF Pro Text", "SF Pro Display", Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; background:var(--bg-0); color:var(--text); -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale;}
+    *{box-sizing:border-box}
+    a{color:var(--accent)}
+
+    /* ========== MAP ========== */
+    #map{ position:fixed; top:0; left:0; right:0; bottom:0; z-index:0; }
+    .leaflet-container{height:100% !important;width:100% !important;}
+
+    /* ========== TOP BAR (CENTERED, COMPACT) ========== */
+    #top{
+      position:fixed; top:16px; left:50%; transform:translateX(-50%); z-index:1400;
+      height:56px; display:flex; align-items:center; gap:10px;
+      padding:6px 10px; border-radius:12px; background:var(--panel-glass);
+      backdrop-filter: blur(var(--glass-blur)); box-shadow:var(--card-shadow); border:1px solid var(--subtle);
+      max-width:760px; min-width:360px;
+    }
+    .brand{ display:none; } /* hidden to save width per request */
+
+    .top-controls{ display:flex; align-items:center; gap:8px; width:100%; }
+
+    select, input[type="text"] {
+      height:40px; padding:8px 10px; border-radius:10px; border:1px solid var(--subtle);
+      background:linear-gradient(180deg, var(--panel-surface), transparent); font-size:14px; outline:none; color:var(--text);
+    }
+
+    #routeSel { min-width:220px; max-width:380px; }
+    #busSearch { min-width:180px; max-width:300px; }
+
+    .primary-btn {
+      height:36px; padding:6px 10px; border-radius:10px; border:none; cursor:pointer;
+      background:var(--accent); color:white; font-weight:700; box-shadow: 0 8px 24px rgba(10,132,255,0.14);
+      font-size:14px;
+    }
+
+    /* iPhone-switch */
+    .switch {
+      --w:44px; --h:26px; --pad:3px;
+      position:relative; width:var(--w); height:var(--h); border-radius:999px; display:inline-block;
+      background:rgba(11,18,30,0.08); padding:var(--pad); box-sizing:border-box; cursor:pointer;
+      transition: background .18s ease, box-shadow .18s;
+    }
+    .switch .knob {
+      width:calc(var(--h) - var(--pad)*2); height:calc(var(--h) - var(--pad)*2); border-radius:50%;
+      background:#fff; box-shadow: 0 6px 14px rgba(11,18,30,0.12); transform:translateX(0); transition: transform .18s cubic-bezier(.2,.9,.2,1);
+    }
+    .switch.on { background: linear-gradient(90deg, var(--accent), var(--accent-strong)); }
+    .switch.on .knob { transform: translateX(calc(var(--w) - var(--h))); box-shadow:0 8px 20px rgba(10,132,255,0.14) }
+
+    /* ========== ROUTE CHOOSER (CENTERED, HIDDEN BY DEFAULT) ========== */
+    #routeChooserTop {
+      position:fixed; top:80px; left:50%; transform:translateX(-50%); z-index:1350; display:flex; align-items:center; gap:10px;
+      padding:8px 12px; border-radius:12px; background:var(--panel-glass); backdrop-filter: blur(var(--glass-blur));
+      box-shadow:var(--card-shadow); border:1px solid var(--subtle);
+      max-width:880px; width:calc(100% - 120px);
+    }
+    #routeChooserTop.hidden { display:none; }
+
+    .route-grid{ display:flex; gap:8px; align-items:center; overflow:auto; padding-bottom:4px; }
+    .route-card{
+      border-radius:10px; padding:8px 10px; background:linear-gradient(180deg, var(--panel-surface), transparent); border:1px solid var(--subtle);
+      transition: transform .12s, box-shadow .12s; cursor:pointer; min-width:200px; max-width:260px;
+      display:flex; gap:8px; align-items:center; justify-content:space-between;
+    }
+    .route-left { display:flex; flex-direction:column; gap:4px; overflow:hidden; min-width:0; }
+    .route-title{ font-weight:800; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .route-meta{ color:var(--muted); font-size:12px }
+
+    .select-btn {
+      padding:6px 10px; border-radius:8px; border:none; background:var(--accent); color:#fff; font-weight:700;
+      font-size:13px; cursor:pointer; flex:0 0 auto;
+      box-shadow: 0 6px 18px rgba(10,132,255,0.12);
+    }
+
+    /* ========== RIGHT SIDE PANEL (STATIONS) ========== */
+    .side{
+      position:fixed; right:16px; top:120px; bottom:16px; width:300px; z-index:1300; display:flex; /* changed to stretch card vertically */
+      align-items:stretch; gap:12px; transition: transform .22s, opacity .18s;
+    }
+    .side.minimized { transform: translateX(calc(100% - 56px)); opacity:0; pointer-events:none; }
+
+    .card{
+      width:100%; background:linear-gradient(180deg, var(--panel-surface), rgba(255,255,255,0.02));
+      border-radius:12px; padding:12px; box-shadow:var(--card-shadow); border:1px solid var(--subtle);
+      display:flex; flex-direction:column; gap:8px; overflow:hidden;
+      flex:1;              /* allow card to stretch and give stations-wrapper real height */
+      min-height:0;        /* critical so flex children can shrink/scroll */
+    }
+    body.dark .card { background: linear-gradient(180deg, rgba(24,26,30,0.92), rgba(20,22,24,0.88)); }
+
+    /* IMPORTANT: allow the stations-wrapper to properly shrink inside the flexing card (min-height:0),
+       make it vertical-scroll only and enable smooth scrolling. This fixes "cannot scroll to end" issues
+       when contained in flex parents. */
+    .stations-wrapper{
+      margin-top:6px;
+      flex:1;
+      min-height:0;            /* <-- critical for flex children to allow scrolling */
+      overflow-y:auto;         /* vertical scroll only */
+      overflow-x:hidden;
+      padding-right:6px;
+      display:flex;
+      flex-direction:column;
+      gap:8px;
+      scroll-behavior:smooth;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .station-row{
+      display:flex; justify-content:space-between; align-items:center; gap:12px;
+      padding:8px; border-radius:10px; background:linear-gradient(180deg, var(--panel-surface), transparent);
+      border:1px solid var(--subtle);
+    }
+    .station-row .title{ font-weight:700; font-size:13px }
+    .station-meta{ font-size:12px; color:var(--muted) }
+
+    .wait-btn{
+      padding:6px 8px; border-radius:8px; border:none; cursor:pointer; font-weight:700; font-size:13px;
+      min-width:74px; transition: transform .08s ease, box-shadow .08s;
+    }
+    .wait-btn.on{ background:#10b981; color:#fff; box-shadow:0 8px 20px rgba(16,185,129,0.12) }
+    .wait-btn.off{ background:transparent; color:var(--accent); border:1px solid rgba(10,132,255,0.12) }
+
+    /* ========== TOOLTIP ========== */
+    .leaflet-tooltip.my-tooltip { background: var(--panel-surface); color: var(--text); border-radius:10px; padding:8px; border:1px solid var(--subtle); box-shadow:var(--card-shadow); }
+    body.dark .leaflet-tooltip.my-tooltip { background: rgba(20,22,24,0.96); color: var(--text); border:1px solid rgba(255,255,255,0.04); }
+
+    /* ========== RESPONSIVE ========== */
+    @media (max-width:980px){
+      #top{ left:50%; transform:translateX(-50%); right:auto; max-width:calc(100% - 32px); }
+      .side{ right:12px; left:12px; top:auto; bottom:12px; width:auto; height:220px; }
+      #routeChooserTop { width:calc(100% - 32px); left:50%; transform:translateX(-50%); }
+    }
+  </style>
+</head>
+<body>
+  <!-- top bar -->
+  <div id="top" role="banner" aria-label="Passenger header">
+    <div class="top-controls" role="navigation" aria-label="Top controls">
+      <!-- default empty option so no route is selected until user chooses -->
+      <select id="routeSel" aria-label="Select route">
+        <option value="">Select route…</option>
+      </select>
+
+      <input id="busSearch" type="text" aria-label="Quick search bus" placeholder="Search bus by id (e.g. BUS_1)" />
+
+      <!-- Show route chooser button (small) -->
+      <button id="openRoutesBtn" title="Browse routes" aria-label="Browse routes" style="height:36px;padding:6px 10px;border-radius:8px;border:1px solid var(--subtle);background:transparent;cursor:pointer">☰</button>
+
+      <button id="refreshBtn" class="primary-btn" title="Center to tracked bus">Center</button>
+
+      <!-- iPhone-like switch -->
+      <div id="darkSwitch" class="switch" role="switch" aria-checked="false" title="Toggle dark mode" style="margin-left:6px">
+        <div class="knob"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- route chooser (hidden by default) -->
+  <div id="routeChooserTop" class="hidden" role="dialog" aria-modal="false" aria-label="Route chooser">
+    <div style="font-weight:800;color:var(--text);font-size:15px;margin-right:8px">Choose route</div>
+    <div style="display:flex;align-items:center;color:var(--muted);font-size:13px;margin-right:12px">Realtime • Multi-route</div>
+
+    <div class="route-grid" id="routeGrid"></div>
+  </div>
+
+  <!-- map -->
+  <div id="map" aria-label="Map of route and buses"></div>
+
+  <!-- right stations side -->
+  <div class="side" id="sidePanel" role="complementary" aria-label="Stations panel">
+    <div class="card" role="region" aria-labelledby="trackedLabelCard">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+        <div>
+          <h3 id="trackedLabelCard">Tracked Bus</h3>
+          <div class="small muted-compact" id="trackedLabel">—</div>
+        </div>
+        <div style="text-align:right">
+          <div class="small"><span id="statusSmall">Live</span></div>
+        </div>
+      </div>
+
+      <hr style="border:none;height:1px;background:var(--subtle);margin:6px 0;border-radius:3px">
+
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div style="font-weight:800">Stations (waiting)</div>
+        <div class="small">Tap to toggle</div>
+      </div>
+
+      <div class="stations-wrapper" id="stationsList" role="list" aria-label="Stations list"></div>
+
+      <div class="small" style="margin-top:6px">Your browser remembers your "I'm waiting" choices. Toggle anytime.</div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-app.js";
+    import {
+      getFirestore,
+      collection,
+      onSnapshot,
+      doc,
+      getDoc,
+      updateDoc,
+      setDoc,
+      increment
+    } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore.js";
+
+   // ===== FIREBASE CONFIG (user provided) =====
+    const firebaseConfig = {
+  apiKey: "AIzaSyD89CVlNl68cPbdIx4cm5EBS3IH1Nn8E-c",
+  authDomain: "oceans-21fe7.firebaseapp.com",
+  projectId: "oceans-21fe7",
+  storageBucket: "oceans-21fe7.firebasestorage.app",
+  messagingSenderId: "682428054485",
+  appId: "1:682428054485:web:0e7a7be78c971b8f061b5c"
+};
+
+    // ========== ROUTES (unchanged) ==========
+    const ROUTES = [
+      {
+        id: 'R_CP', title: 'Chandigarh → Patiala',
+        stations: [
+          { id:'CP_ST01', name:'Chandigarh Station', lat:30.7333, lng:76.7794 },
+          { id:'CP_ST02', name:'Sector 7', lat:30.7390, lng:76.7850 },
+          { id:'CP_ST03', name:'Sector 8', lat:30.7350, lng:76.7900 },
+          { id:'CP_ST04', name:'Sector 17', lat:30.7250, lng:76.7890 },
+          { id:'CP_ST05', name:'Mansa Devi', lat:30.7160, lng:76.7950 },
+          { id:'CP_ST06', name:'Industrial Area', lat:30.7000, lng:76.8000 },
+          { id:'CP_ST07', name:'NH Junction', lat:30.6850, lng:76.7950 },
+          { id:'CP_ST08', name:'Baddi Link', lat:30.6700, lng:76.7900 },
+          { id:'CP_ST09', name:'Small Town A', lat:30.6550, lng:76.7800 },
+          { id:'CP_ST10', name:'Midpoint A', lat:30.6400, lng:76.7700 },
+          { id:'CP_ST11', name:'Midpoint B', lat:30.6250, lng:76.7450 },
+          { id:'CP_ST12', name:'Village Cross', lat:30.6050, lng:76.7350 },
+          { id:'CP_ST13', name:'Town Junction', lat:30.6000, lng:76.7500 },
+          { id:'CP_ST14', name:'Bridge Crossing', lat:30.5800, lng:76.7400 },
+          { id:'CP_ST15', name:'River Side', lat:30.5600, lng:76.7300 },
+          { id:'CP_ST16', name:'Outskirts N', lat:30.5400, lng:76.7100 },
+          { id:'CP_ST17', name:'Small Hamlet', lat:30.5100, lng:76.6800 },
+          { id:'CP_ST18', name:'Near Outskirts', lat:30.5000, lng:76.6667 },
+          { id:'CP_ST19', name:'Suburb Area', lat:30.4100, lng:76.5400 },
+          { id:'CP_ST20', name:'Patiala Station', lat:30.3210, lng:76.4081 }
+        ]
+      },
+      {
+        id: 'R_CL', title: 'Chandigarh → Ludhiana',
+        stations: [
+          { id:'CL_ST01', name:'Chandigarh Station', lat:30.7333, lng:76.7794 },
+          { id:'CL_ST02', name:'Sector 1', lat:30.7310, lng:76.7805 },
+          { id:'CL_ST03', name:'Sector 22', lat:30.7300, lng:76.7800 },
+          { id:'CL_ST04', name:'Railway Colony', lat:30.7190, lng:76.7870 },
+          { id:'CL_ST05', name:'Kharar Bypass', lat:30.7000, lng:76.8050 },
+          { id:'CL_ST06', name:'Mullanpur', lat:30.6880, lng:76.8350 },
+          { id:'CL_ST07', name:'Haryana Border', lat:30.6860, lng:76.8600 },
+          { id:'CL_ST08', name:'Samrala Road', lat:30.7000, lng:76.9000 },
+          { id:'CL_ST09', name:'Small Town B', lat:30.7300, lng:76.9200 },
+          { id:'CL_ST10', name:'Connector A', lat:30.7500, lng:76.9300 },
+          { id:'CL_ST11', name:'Connector B', lat:30.7800, lng:76.9200 },
+          { id:'CL_ST12', name:'Cross Road', lat:30.8200, lng:76.9000 },
+          { id:'CL_ST13', name:'Approach West', lat:30.8500, lng:76.8800 },
+          { id:'CL_ST14', name:'Ludhiana Outskirts', lat:30.8800, lng:75.7800 },
+          { id:'CL_ST15', name:'Industrial Belt', lat:30.8900, lng:75.8200 },
+          { id:'CL_ST16', name:'Gill Area', lat:30.9070, lng:75.8390 },
+          { id:'CL_ST17', name:'Ferozepur Road', lat:30.9030, lng:75.8420 },
+          { id:'CL_ST18', name:'Rail Crossing', lat:30.8990, lng:75.8470 },
+          { id:'CL_ST19', name:'Station East', lat:30.9010, lng:75.8550 },
+          { id:'CL_ST20', name:'Ludhiana Station', lat:30.9000, lng:75.8573 }
+        ]
+      },
+      {
+        id: 'R_LP', title: 'Ludhiana → Patiala',
+        stations: [
+          { id:'LP_ST01', name:'Ludhiana Station', lat:30.9000, lng:75.8573 },
+          { id:'LP_ST02', name:'Ghumar Mandi', lat:30.8980, lng:75.8600 },
+          { id:'LP_ST03', name:'Industrial Link', lat:30.8800, lng:75.8800 },
+          { id:'LP_ST04', name:'Samrala Junction', lat:30.7600, lng:75.9200 },
+          { id:'LP_ST05', name:'Khanna Road', lat:30.7000, lng:75.9600 },
+          { id:'LP_ST06', name:'Rural A', lat:30.6600, lng:75.9900 },
+          { id:'LP_ST07', name:'Kapurthala Bypass', lat:30.6200, lng:75.9600 },
+          { id:'LP_ST08', name:'Payal Town', lat:30.5400, lng:75.8500 },
+          { id:'LP_ST09', name:'Mandi Village', lat:30.5000, lng:75.8200 },
+          { id:'LP_ST10', name:'Mandi Fateh', lat:30.4200, lng:75.7200 },
+          { id:'LP_ST11', name:'Connector C', lat:30.4700, lng:75.9000 },
+          { id:'LP_ST12', name:'Small Junction', lat:30.4800, lng:76.0000 },
+          { id:'LP_ST13', name:'Banur Link', lat:30.5000, lng:76.1000 },
+          { id:'LP_ST14', name:'Banur Town', lat:30.5200, lng:76.2400 },
+          { id:'LP_ST15', name:'Outer Bypass', lat:30.4600, lng:76.3200 },
+          { id:'LP_ST16', name:'Near Outskirts A', lat:30.4200, lng:76.4200 },
+          { id:'LP_ST17', name:'Near Outskirts B', lat:30.3850, lng:76.4600 },
+          { id:'LP_ST18', name:'Suburb East', lat:30.3500, lng:76.4900 },
+          { id:'LP_ST19', name:'Suburb West', lat:30.3400, lng:76.4500 },
+          { id:'LP_ST20', name:'Patiala Station', lat:30.3210, lng:76.4081 }
+        ]
+      },
+      {
+        id: 'R_LJ', title: 'Ludhiana → Jalandhar',
+        stations: [
+          { id:'LJ_ST01', name:'Ludhiana Station', lat:30.9000, lng:75.8573 },
+          { id:'LJ_ST02', name:'Ferozepur Rd', lat:30.9050, lng:75.8400 },
+          { id:'LJ_ST03', name:'Dhandari Kalan', lat:30.9150, lng:75.8200 },
+          { id:'LJ_ST04', name:'Mandi A', lat:30.9400, lng:75.8100 },
+          { id:'LJ_ST05', name:'Mandi B', lat:30.9700, lng:75.8050 },
+          { id:'LJ_ST06', name:'Jagraon Link', lat:31.0000, lng:75.8000 },
+          { id:'LJ_ST07', name:'Nakodar Road', lat:31.0500, lng:75.8100 },
+          { id:'LJ_ST08', name:'Small Town C', lat:31.0900, lng:75.8000 },
+          { id:'LJ_ST09', name:'Phagwara Approach', lat:31.1500, lng:75.7850 },
+          { id:'LJ_ST10', name:'Phagwara Center', lat:31.2220, lng:75.7710 },
+          { id:'LJ_ST11', name:'Phagwara East', lat:31.2400, lng:75.7600 },
+          { id:'LJ_ST12', name:'Adampur Link', lat:31.3000, lng:75.7200 },
+          { id:'LJ_ST13', name:'Adampur Town', lat:31.3600, lng:75.6500 },
+          { id:'LJ_ST14', name:'Rural Node', lat:31.3200, lng:75.6300 },
+          { id:'LJ_ST15', name:'Connector D', lat:31.3100, lng:75.6000 },
+          { id:'LJ_ST16', name:'City approach', lat:31.3300, lng:75.5900 },
+          { id:'LJ_ST17', name:'Near Station', lat:31.3250, lng:75.5750 },
+          { id:'LJ_ST18', name:'Jalandhar East', lat:31.3260, lng:75.5780 },
+          { id:'LJ_ST19', name:'Jalandhar West', lat:31.3240, lng:75.5740 },
+          { id:'LJ_ST20', name:'Jalandhar Station', lat:31.3260, lng:75.5762 }
+        ]
+      }
+    ];
+
+    // ========== MAP SETUP (light/dark base layers) ==========
+    let tileLayerLight = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom:19, attribution: '© OpenStreetMap contributors' });
+    let tileLayerDark  = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { maxZoom:19, attribution: '© CartoDB & OpenStreetMap' });
+
+    const map = L.map('map', { zoomControl: true, attributionControl: true }).setView([30.7,76.7], 10);
+    let currentBase = null;
+
+    function switchBaseLayer(toDark){
+      if (currentBase){ try{ map.removeLayer(currentBase); } catch(e){} currentBase = null; }
+      currentBase = toDark ? tileLayerDark.addTo(map) : tileLayerLight.addTo(map);
+    }
+
+    // ========== GLOBAL STATE ==========
+    let stationMarkers = {};
+    let stationWaiting = {};
+    let routeLine = null;
+    let buses = new Map();
+    let stationUnsubscribers = {};
+    let routeCoords = [];
+    let stationRouteIndex = {};
+    let stationOrderByRouteIdx = [];
+    let selectedRoute = null; // IMPORTANT: default null, no route selected
+    const LS_WAIT = 'waitingStationsV1';
+    const LS_DARK = 'darkModeV1';
+
+    // ========== UTILITIES ==========
+    function cssVar(name){ return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+    function getRouteColor(){ return cssVar('--route-color') || '#0a84ff'; }
+    function getStationFill(){ return cssVar('--station-fill') || '#60a5fa'; }
+    function getStationStroke(){ return cssVar('--station-stroke') || '#07122a'; }
+    function getBusColor(){ return cssVar('--bus-color') || '#0a84ff'; }
+
+    function createBusIcon(color){
+      color = color || getBusColor();
+      const svg = encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="12" rx="3" fill="${color}"/><circle cx="7.2" cy="17.2" r="1.6" fill="#fff"/><circle cx="16.8" cy="17.2" r="1.6" fill="#fff"/></svg>`);
+      return L.divIcon({ html:`<img src="data:image/svg+xml;utf8,${svg}" style="width:44px;height:44px" />`, className:'', iconSize:[44,44], iconAnchor:[22,22] });
+    }
+
+    function haversineMeters(a,b){
+      const [lat1,lon1]=a,[lat2,lon2]=b; const toRad=x=>x*Math.PI/180; const R=6371000;
+      const dLat=toRad(lat2-lat1), dLon=toRad(lon2-lon1);
+      const A=Math.sin(dLat/2)**2 + Math.cos(toRad(lat1))*Math.cos(toRad(lat2))*Math.sin(dLon/2)**2;
+      return 2*R*Math.atan2(Math.sqrt(A), Math.sqrt(1-A));
+    }
+
+    // format seconds -> mm min or s sec
+    function formatETASeconds(sec){
+      if (!isFinite(sec) || sec <= 0) return '—';
+      if (sec < 60) return Math.round(sec) + 's';
+      const m = Math.floor(sec/60); const s = Math.round(sec%60);
+      return `${m}m${s>0?(' '+s+'s'):''}`;
+    }
+
+    // ========== FIRESTORE INIT ==========
+    let db = null;
+    try { const app = initializeApp(firebaseConfig); db = getFirestore(app); console.log('Passenger: Firestore ready'); } catch(e){ console.warn('Passenger: Firestore init failed', e); db = null; }
+
+    async function ensureStationsInFirestore(){
+      if (!db) return;
+      for (const r of ROUTES){
+        for (const s of r.stations){
+          try { await setDoc(doc(db,'stations',s.id), { id:s.id, name:s.name, lat:s.lat, lng:s.lng, routeId: r.id }, { merge:true }); } catch(e){ console.warn('ensureStations failed', e); }
+        }
+      }
+    }
+
+    // ========== ROUTE / STATION HELPERS ==========
+    function findNearestRouteIndex(latlng){
+      if (!routeCoords || routeCoords.length === 0) return 0;
+      let bestIdx = 0, bestD = Infinity;
+      for (let i=0;i<routeCoords.length;i++){
+        const rc = routeCoords[i];
+        const d = haversineMeters([latlng[0], latlng[1]], [rc[0], rc[1]]);
+        if (d < bestD){ bestD = d; bestIdx = i; }
+      }
+      return bestIdx;
+    }
+
+    function buildStationRouteIndex(){
+      stationRouteIndex = {}; stationOrderByRouteIdx = [];
+      if (!selectedRoute) return;
+      for (const s of selectedRoute.stations){
+        const nearestIdx = findNearestRouteIndex([s.lat, s.lng]);
+        stationRouteIndex[s.id] = nearestIdx;
+        stationOrderByRouteIdx.push({ station: s, idx: nearestIdx });
+      }
+      stationOrderByRouteIdx.sort((a,b)=>a.idx - b.idx);
+    }
+
+    function getUpcomingStationsForPosition(posLatLng, count=5){
+      if (!routeCoords || routeCoords.length === 0) {
+        return selectedRoute ? selectedRoute.stations.slice().map(s=>({station:s, dist: haversineMeters([posLatLng[0],posLatLng[1]],[s.lat,s.lng])}))
+          .sort((a,b)=>a.dist-b.dist).slice(0,count).map(x=>({station:x.station, waiting: stationWaiting[x.station.id] ?? 0})) : [];
+      }
+      const curIdx = findNearestRouteIndex(posLatLng);
+      const upcoming = stationOrderByRouteIdx.filter(si => si.idx > curIdx);
+      let result = upcoming.slice(0,count).map(u=>({ station: u.station, waiting: stationWaiting[u.station.id] ?? 0 }));
+      if (result.length === 0 && stationOrderByRouteIdx.length){
+        const tail = stationOrderByRouteIdx.slice(-count);
+        result = tail.map(u=>({ station:u.station, waiting: stationWaiting[u.station.id] ?? 0 }));
+      }
+      return result;
+    }
+
+    // ========== MAP OVERLAYS MANAGEMENT ==========
+    function recreateStationMarkers(){
+      Object.values(stationMarkers).forEach(m => { try{ map.removeLayer(m); }catch(_){} });
+      stationMarkers = {};
+      if (!selectedRoute) return;
+      selectedRoute.stations.forEach(s => {
+        const mk = L.circleMarker([s.lat,s.lng], {
+          radius:6, color: getStationStroke(), fillColor: getStationFill(), fillOpacity:1, weight:2
+        }).addTo(map);
+        mk.bindTooltip(s.name, { className: 'my-tooltip' });
+        stationMarkers[s.id] = mk;
+      });
+    }
+
+    function updateRouteStyle(){
+      if (!routeLine) return;
+      try { routeLine.setStyle({ color: getRouteColor(), weight:5, opacity:0.95 }); } catch(e){}
+    }
+
+    function updateAllBusIcons(){
+      const color = getBusColor();
+      buses.forEach((b) => {
+        try { b.marker.setIcon(createBusIcon(color)); } catch(e){}
+      });
+    }
+
+    function refreshThemeUI(){
+      const dark = document.body.classList.contains('dark');
+      switchBaseLayer(dark);
+      recreateStationMarkers();
+      updateRouteStyle();
+      updateAllBusIcons();
+      document.querySelectorAll('.leaflet-tooltip').forEach(t => t.classList.add('my-tooltip'));
+    }
+
+    // ========== FIRESTORE LIVE LOCATIONS SUBSCRIBE (with ETA estimation) ==========
+    if (db){
+      const colRef = collection(db,'locations');
+      onSnapshot(colRef, snapshot => {
+        const now = performance.now();
+        snapshot.docChanges().forEach(change => {
+          const id = change.doc.id; const data = change.doc.data();
+          if (!data || data.lat===undefined || data.lng===undefined) return;
+          const routeId = data.routeId || null;
+          // if route not selected or location not for selected route, ignore
+          if (!selectedRoute || routeId !== selectedRoute.id) {
+            if (buses.has(id)) { const b=buses.get(id); try{ map.removeLayer(b.marker); }catch(e){} buses.delete(id); }
+            return;
+          }
+          const pos = [data.lat, data.lng]; const passengers = data.passengers ?? 0;
+
+          // Helper to compute approximate speed (m/s) using last known position + timestamp kept in buses map
+          function estimateSpeedMetersPerSec(b){
+            if (!b || !b.lastPos || !b.lastUpdateAt) return null;
+            const dt = (now - b.lastUpdateAt) / 1000; // seconds
+            if (dt <= 0) return null;
+            const d = haversineMeters([b.lastPos.lat, b.lastPos.lng], pos);
+            // if movement is tiny (GPS jitter) ignore
+            if (d < 1) return null;
+            return d / dt; // m/s
+          }
+
+          if (buses.has(id)){
+            const b = buses.get(id);
+            // compute speed before moving marker (use previous stored lastPos/lastUpdateAt)
+            const approxSpeed = estimateSpeedMetersPerSec(b);
+            // store previous pos/time to update after
+            b.prevPos = b.lastPos ? { lat: b.lastPos.lat, lng: b.lastPos.lng } : null;
+            b.prevUpdateAt = b.lastUpdateAt || null;
+
+            // animate marker
+            animateTo(b.marker, pos, 700);
+            b.passengers = passengers;
+            b.marker._passengers = passengers;
+            b.marker._lastData = data;
+            // update lastPos/lastUpdateAt for next iteration
+            b.lastPos = { lat: pos[0], lng: pos[1] };
+            b.lastUpdateAt = now;
+            // attach approxSpeed for tooltip use
+            b._approxSpeed = approxSpeed; // meters/sec or null
+          } else {
+            const m = L.marker(pos, { icon: createBusIcon() }).addTo(map);
+            m._busId = id; m._passengers = passengers;
+            m.on('mouseover', ()=> {
+              const curLatLng = m.getLatLng();
+              const curPos = [curLatLng.lat, curLatLng.lng];
+
+              // find upcoming stations
+              const upcoming = getUpcomingStationsForPosition(curPos, 5);
+
+              // estimate speed from buses map if available
+              const b = buses.get(id);
+              const approxSpeed = b && b._approxSpeed ? b._approxSpeed : null; // m/s
+
+              const listHtml = upcoming.map(u => {
+                const dist = Math.round(haversineMeters(curPos, [u.station.lat, u.station.lng]));
+                // ETA in seconds = dist (m) / speed (m/s)
+                const etaSec = approxSpeed ? (dist / approxSpeed) : null;
+                const etaLabel = etaSec ? formatETASeconds(etaSec) : '—';
+                return `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><div style="font-size:12px">${u.station.name}<div style=\"font-size:11px;color:var(--muted)\">${(dist>=1000)?( (dist/1000).toFixed(2)+' km'):(dist+' m')} • ETA: <strong>${etaLabel}</strong></div></div><div style="font-weight:700">${u.waiting}</div></div>`;
+              }).join('');
+
+              const speedLabel = (b && b._approxSpeed) ? ( (b._approxSpeed*3.6).toFixed(1) + ' km/h' ) : '—';
+
+              const html = `<div style="min-width:260px">
+                <div style="display:flex;justify-content:space-between"><strong>Bus</strong><span>${id}</span></div>
+                <div style="display:flex;justify-content:space-between"><strong>Onboard</strong><span>${m._passengers ?? '-'}</span></div>
+                <div style=\"font-size:11px;color:var(--muted);margin-top:6px\">Approx speed: <strong>${speedLabel}</strong> (estimated)</div>
+                <hr style="border:none;height:1px;background:linear-gradient(90deg,#e6eef8,#ffffff);margin:6px 0">
+                <div style="font-weight:700;margin-bottom:6px">Upcoming stations</div>
+                ${listHtml}
+              </div>`;
+              m.bindTooltip(html, { direction:'top', offset:[0,-10], className:'my-tooltip' }).openTooltip();
+            });
+            m.on('mouseout', ()=> m.closeTooltip());
+            m.on('click', ()=> { document.getElementById('trackedLabel').textContent = id; document.getElementById('busSearch').value = id; map.panTo(m.getLatLng()); });
+
+            // store bus with timestamps so we can estimate speed on next update
+            buses.set(id, { marker: m, passengers, _lastData: data, lastPos: { lat: pos[0], lng: pos[1] }, lastUpdateAt: now, _approxSpeed: null });
+          }
+        });
+      }, err => console.warn('locations snapshot err', err));
+    } else {
+      console.warn('Passenger: Firestore not available — live buses will not show');
+    }
+
+    // animateTo marker utility
+    function animateTo(marker, target, duration=700){
+      if (!marker || !target) return;
+      const from = marker.getLatLng();
+      const to = L.latLng(target[0], target[1]);
+      const start = performance.now();
+      function step(now){
+        const t = Math.min(1, (now-start)/duration);
+        const lat = from.lat + (to.lat - from.lat) * t;
+        const lng = from.lng + (to.lng - from.lng) * t;
+        marker.setLatLng([lat,lng]);
+        if (t < 1) requestAnimationFrame(step);
+      }
+      requestAnimationFrame(step);
+    }
+
+    // ========== WAITING TOGGLE UI ==========
+
+    function getLocalWaitingSet(){ try { return new Set(JSON.parse(localStorage.getItem(LS_WAIT) || '[]')); } catch(e){ return new Set(); } }
+    function setLocalWaitingSet(set){ try { localStorage.setItem(LS_WAIT, JSON.stringify(Array.from(set))); } catch(e){} }
+
+    async function onToggleWaiting(e){
+      const btn = e.currentTarget; const stationId = btn.dataset.stationId; if (!stationId) return;
+      btn.disabled = true;
+      const localSet = getLocalWaitingSet();
+
+      if (localSet.has(stationId)){
+        try {
+          if (!db) throw new Error('No Firestore');
+          const sRef = doc(db,'stations',stationId);
+          const snap = await getDoc(sRef);
+          const current = snap.exists() ? (snap.data().waitingCount || 0) : 0;
+          if (current > 0) await updateDoc(sRef, { waitingCount: increment(-1) });
+          localSet.delete(stationId); setLocalWaitingSet(localSet);
+        } catch(err){
+          console.error('Cancel waiting failed', err); alert('Cancel failed — check connection.');
+        } finally { btn.disabled=false; renderStationsPanel(stationId); }
+        return;
+      }
+
+      try {
+        if (!db) throw new Error('No Firestore');
+        const sRef = doc(db,'stations',stationId);
+        await updateDoc(sRef, { waitingCount: increment(1) });
+        localSet.add(stationId); setLocalWaitingSet(localSet);
+      } catch(err){
+        console.error('Set waiting failed', err); alert('Failed to register waiting — check connection.');
+      } finally { btn.disabled=false; renderStationsPanel(stationId); }
+    }
+
+    // scroll helper: scroll stations wrapper to bottom or focus a specific station row
+    function scrollStationsToEnd(immediate = false){
+      const el = document.getElementById('stationsList');
+      if (!el) return;
+      // try smooth scroll, but provide immediate fallback
+      try {
+        if (immediate) el.scrollTop = el.scrollHeight;
+        else el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+      } catch(e){
+        el.scrollTop = el.scrollHeight;
+      }
+    }
+    function scrollStationIntoView(stationId){
+      if (!stationId) return;
+      const el = document.getElementById('stationsList');
+      const row = el ? el.querySelector(`[data-station-id="${stationId}"]`) : null;
+      if (row && row.scrollIntoView) {
+        try {
+          row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        } catch(e){
+          // fallback: compute top offset
+          const offsetTop = row.offsetTop;
+          el.scrollTop = offsetTop - Math.floor(el.clientHeight/2);
+        }
+      } else {
+        scrollStationsToEnd();
+      }
+    }
+
+    function renderStationsPanel(focusStationId = null){
+      const el = document.getElementById('stationsList'); el.innerHTML='';
+      if (!selectedRoute){ el.innerHTML = '<div style="color:var(--muted);padding:8px">No route selected — choose a route to see stations.</div>'; return; }
+      const localSet = getLocalWaitingSet();
+      for (const s of selectedRoute.stations){
+        const row = document.createElement('div'); row.className='station-row';
+        row.dataset.stationId = s.id; /* allow direct lookup for scrolling/focusing */
+        const left = document.createElement('div'); left.style.flex='1'; left.innerHTML = `<div class="title">${s.name}</div><div class="station-meta">Waiting: <strong id="cnt-${s.id}">${stationWaiting[s.id] ?? 0}</strong></div>`;
+        const btn = document.createElement('button');
+        btn.className = 'wait-btn ' + (localSet.has(s.id) ? 'on':'off');
+        btn.dataset.stationId = s.id;
+        btn.textContent = localSet.has(s.id)?'Cancel':'I\'m waiting';
+        btn.onclick = onToggleWaiting;
+        row.appendChild(left); row.appendChild(btn); el.appendChild(row);
+      }
+
+      // give the browser a short moment to layout the new children, then scroll.
+      // setTimeout is more reliable across browsers than a single requestAnimationFrame.
+      const delay = 60;
+      if (focusStationId){
+        setTimeout(()=> scrollStationIntoView(focusStationId), delay);
+      } else {
+        setTimeout(()=> scrollStationsToEnd(), delay);
+      }
+    }
+
+    // ========== ROUTE DRAWING ==========
+
+    function coordToOSRM(pt){ return `${pt[1]},${pt[0]}`; }
+    async function fetchRoadRoute(points){
+      try {
+        const coordsStr = points.map(coordToOSRM).join(';');
+        const url = `https://router.project-osrm.org/route/v1/driving/${coordsStr}?overview=full&geometries=geojson`;
+        const resp = await fetch(url);
+        if (!resp.ok) throw new Error('Routing failed: '+resp.status);
+        const j = await resp.json();
+        if (!j.routes || !j.routes.length) throw new Error('No routes');
+        return j.routes[0].geometry.coordinates.map(c => [c[1], c[0]]);
+      } catch(err){ console.warn('fetchRoadRoute passenger err', err); return null; }
+    }
+
+    async function switchToRoute(routeId){
+      selectedRoute = ROUTES.find(r=>r.id===routeId) || null;
+
+      // unsubscribe station listeners
+      Object.values(stationUnsubscribers).forEach(u => { try{ u(); }catch(_){} });
+      stationUnsubscribers = {};
+
+      // remove existing markers & line
+      Object.values(stationMarkers).forEach(m => { try{ map.removeLayer(m); }catch(_){} });
+      stationMarkers = {}; stationWaiting = {};
+      if (routeLine) { try{ map.removeLayer(routeLine); } catch(e){} routeLine = null; }
+
+      if (!selectedRoute){
+        renderStationsPanel();
+        return;
+      }
+
+      // initial naive polyline (stations)
+      routeLine = L.polyline(selectedRoute.stations.map(s=>[s.lat,s.lng]), { color:getRouteColor(), weight:5, opacity:0.9, dashArray:'6 6' }).addTo(map);
+      routeCoords = routeLine.getLatLngs().map(p=>[p.lat,p.lng]);
+
+      selectedRoute.stations.forEach(s => {
+        const mk = L.circleMarker([s.lat,s.lng], { radius:6, color:getStationStroke(), fillColor:getStationFill(), fillOpacity:1, weight:2 }).addTo(map);
+        mk.bindTooltip(s.name, { className: 'my-tooltip' });
+        stationMarkers[s.id] = mk; stationWaiting[s.id] = 0;
+      });
+      map.fitBounds(routeLine.getBounds(), {padding:[60,60]});
+      renderStationsPanel();
+
+      buildStationRouteIndex();
+
+      // try better OSRM route for smoother line
+      const r = await fetchRoadRoute(selectedRoute.stations.map(s=>[s.lat,s.lng]));
+      if (r && r.length>2){
+        try { map.removeLayer(routeLine); } catch(e){}
+        routeLine = L.polyline(r, { color:getRouteColor(), weight:5, opacity:0.95 }).addTo(map);
+        routeCoords = r.slice();
+        buildStationRouteIndex();
+        map.fitBounds(routeLine.getBounds(), {padding:[60,60]});
+      }
+
+      // after route drawing and station markers are created, make sure the stations panel is scrolled to end
+      // a small timeout helps ensure layout is stabilized in all browsers
+      setTimeout(()=> scrollStationsToEnd(true), 80);
+
+      // subscribe to station waiting counts
+      if (!db) { console.warn('Passenger: No Firestore'); return; }
+      for (const s of selectedRoute.stations){
+        try {
+          const sRef = doc(db,'stations',s.id);
+          const unsub = onSnapshot(sRef, snap => {
+            const data = snap.data();
+            stationWaiting[s.id] = data && data.waitingCount !== undefined ? data.waitingCount : 0;
+            const el = document.getElementById('cnt-'+s.id);
+            if (el) el.textContent = stationWaiting[s.id];
+            const mk = stationMarkers[s.id];
+            if (mk) mk.bindTooltip(`${s.name} — Waiting: ${stationWaiting[s.id]}`);
+            renderStationsPanel();
+          }, err => console.warn('station snapshot err', err));
+          stationUnsubscribers[s.id] = unsub;
+        } catch(e){
+          console.warn('subscribe station failed', s.id, e);
+        }
+      }
+    }
+
+    // ========== UI HOOKS ==========
+
+    // populate route selector and route chooser grid (cards)
+    const routeSel = document.getElementById('routeSel');
+    const routeGrid = document.getElementById('routeGrid');
+    ROUTES.forEach(r => {
+      // top select option
+      const opt = document.createElement('option'); opt.value = r.id; opt.textContent = r.title; routeSel.appendChild(opt);
+
+      // grid card (for the route chooser)
+      const card = document.createElement('div'); card.className = 'route-card';
+      card.innerHTML = `<div class="route-left"><div class="route-title">${r.title}</div><div class="route-meta">${r.stations.length} stations · ${r.id}</div></div><div><button class="select-btn" data-route="${r.id}">Select</button></div>`;
+      routeGrid.appendChild(card);
+    });
+
+    // top bar: open routes button
+    const openRoutesBtn = document.getElementById('openRoutesBtn');
+    const routeChooserTop = document.getElementById('routeChooserTop');
+    openRoutesBtn.addEventListener('click', ()=> {
+      // toggle visibility
+      if (routeChooserTop.classList.contains('hidden')) routeChooserTop.classList.remove('hidden');
+      else routeChooserTop.classList.add('hidden');
+    });
+
+    // clicking a Select in the route chooser
+    routeGrid.addEventListener('click', async (ev) => {
+      const btn = ev.target.closest('button.select-btn');
+      if (!btn) return;
+      const rid = btn.dataset.route;
+      // set top select to this route and draw it
+      routeSel.value = rid;
+      await switchToRoute(rid);
+      // hide the chooser
+      routeChooserTop.classList.add('hidden');
+    });
+
+    // top select change -> draw route
+    routeSel.addEventListener('change', async ()=> {
+      const rid = routeSel.value;
+      if (!rid) {
+        // clear route if user chooses blank
+        await switchToRoute(null);
+        return;
+      }
+      await switchToRoute(rid);
+    });
+
+    // refresh center button (centers to tracked bus if exists, otherwise fits route)
+    const refreshBtn = document.getElementById('refreshBtn');
+    refreshBtn.addEventListener('click', () => {
+      const tracked = document.getElementById('trackedLabel').textContent.trim();
+      if (tracked && buses.has(tracked)){
+        map.panTo(buses.get(tracked).marker.getLatLng());
+      } else if (routeLine){
+        try { map.fitBounds(routeLine.getBounds(), {padding:[60,60]}); } catch(e){}
+      } else {
+        // nothing selected: zoom to default
+        map.setView([30.7,76.7], 10);
+      }
+    });
+
+    // quick search jump
+    document.getElementById('busSearch').addEventListener('change', ()=> {
+      const id = document.getElementById('busSearch').value.trim();
+      if (buses.has(id)){ map.panTo(buses.get(id).marker.getLatLng()); document.getElementById('trackedLabel').textContent = id; } else document.getElementById('trackedLabel').textContent = id ? (id + ' (no data yet)') : '—';
+    });
+
+    // ========== DARK MODE SWITCH ==========
+    const darkSwitch = document.getElementById('darkSwitch');
+    function setDarkMode(enabled){
+      if (enabled){ document.body.classList.add('dark'); darkSwitch.classList.add('on'); darkSwitch.setAttribute('aria-checked','true'); localStorage.setItem(LS_DARK,'1'); }
+      else { document.body.classList.remove('dark'); darkSwitch.classList.remove('on'); darkSwitch.setAttribute('aria-checked','false'); localStorage.removeItem(LS_DARK); }
+      setTimeout(refreshThemeUI, 60);
+    }
+    darkSwitch.addEventListener('click', ()=> setDarkMode(!document.body.classList.contains('dark')));
+    // initialize dark from localStorage
+    if (localStorage.getItem(LS_DARK)) document.body.classList.add('dark');
+    switchBaseLayer(document.body.classList.contains('dark'));
+
+    // ========== INITIAL BOOT ==========
+    (async ()=>{
+      await ensureStationsInFirestore().catch(()=>{});
+      // do NOT auto-select a route: leave routeSel empty and selectedRoute null
+      renderStationsPanel();
+      // route chooser hidden by default
+      routeChooserTop.classList.add('hidden');
+      // theme refresh to ensure station markers & tiles match
+      setTimeout(refreshThemeUI, 100);
+      console.log('Passenger UI ready (no route selected)');
+    })();
+
+    // close route chooser on ESC
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !routeChooserTop.classList.contains('hidden')) { routeChooserTop.classList.add('hidden'); } });
+
+    // keep tooltips styled
+    document.addEventListener('click', ()=>{ document.querySelectorAll('.leaflet-tooltip').forEach(t => t.classList.add('my-tooltip')); });
+
+    // expose small UI toggle (optional) at bottomright for quick hide/show of side (keeps zoom controls visible)
+    const uiToggle = L.control({position: 'bottomright'});
+    uiToggle.onAdd = function(){ const div = L.DomUtil.create('div',''); div.innerHTML = `<button id="uiToggleBtn" title="Show / Hide UI" style="padding:8px 10px;border-radius:10px;border:none;background:rgba(255,255,255,0.9);font-weight:700;cursor:pointer">UI</button>`; return div; };
+    uiToggle.addTo(map);
+    document.addEventListener('click', (ev)=>{
+      if (ev.target && ev.target.id === 'uiToggleBtn'){
+        const side = document.getElementById('sidePanel');
+        if (side.classList.contains('minimized')) { side.classList.remove('minimized'); } else { side.classList.add('minimized'); }
+      }
+    });
+
+  </script>
+</body>
+</html>

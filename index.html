@@ -1,0 +1,528 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>PBTS — Login / Register (Firestore backend)</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Roboto:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  /* Theme variables (light) */
+  :root{
+    --bg-0: #f6f7fb;
+    --bg-1: #ffffff;
+    --panel-glass: rgba(255,255,255,0.78);
+    --panel-surface: rgba(255,255,255,0.92);
+    --muted: #6b7280;
+    --accent: #0a84ff;
+    --accent-strong: #006be6;
+    --card-shadow: 0 10px 40px rgba(6,10,24,0.08);
+    --text: #07122a;
+    --subtle: rgba(7,18,42,0.06);
+    --glass-blur: 8px;
+    --radius: 14px;
+  }
+
+  /* Dark mode variables */
+  :root.dark{
+    --bg-0: #06070a;
+    --bg-1: #07101a;
+    --panel-glass: rgba(18,20,24,0.72);
+    --panel-surface: rgba(24,26,30,0.86);
+    --muted: #9aa4b2;
+    --accent: #55b6ff;
+    --accent-strong: #72c7ff;
+    --card-shadow: 0 12px 46px rgba(0,0,0,0.6);
+    --text: #e6eef8;
+    --subtle: rgba(255,255,255,0.04);
+    --glass-blur: 12px;
+  }
+
+  /* Reset */
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;padding:0;font-family:Inter, system-ui, -apple-system, Roboto, Arial; -webkit-font-smoothing:antialiased;}
+  html{background:linear-gradient(180deg,var(--bg-0),var(--bg-1));}
+  body{min-height:100vh;color:var(--text);background:transparent;display:flex;align-items:center;justify-content:center;padding:28px;}
+
+  /* Shell */
+  .shell{width:100%;max-width:920px;padding:18px}
+
+  /* Main card (frosted glass) */
+  .card{
+    display:flex;
+    gap:0;
+    background:linear-gradient(180deg, var(--panel-glass), var(--panel-surface));
+    backdrop-filter: blur(var(--glass-blur));
+    border-radius:20px;
+    border:1px solid var(--subtle);
+    box-shadow:var(--card-shadow);
+    overflow:hidden;
+  }
+
+  /* Left (form) and right (session) */
+  .left{flex:1;padding:32px 28px}
+  .right{width:320px;padding:20px 18px;border-left:1px solid var(--subtle); background:transparent}
+
+  /* Header */
+  .brand{
+    display:flex;align-items:center;gap:14px;margin-bottom:12px;
+  }
+  .logo{
+    width:72px;height:72px;border-radius:14px;
+    background:linear-gradient(135deg,var(--accent),var(--accent-strong));
+    display:flex;align-items:center;justify-content:center;
+    color:white;font-weight:800;font-size:20px;box-shadow:0 12px 40px rgba(10,132,255,0.12);
+  }
+  h1{margin:0;font-size:20px}
+  .lead{color:var(--muted);font-size:13px;margin-top:6px}
+
+  /* Tabs */
+  .tabs{display:flex;gap:10px;margin:18px 0}
+  .tab{
+    flex:1;text-align:center;padding:10px;border-radius:12px;cursor:pointer;font-weight:700;
+    background:transparent;border:1px solid transparent;color:var(--muted);
+  }
+  .tab.active{
+    background:linear-gradient(180deg,var(--accent),var(--accent-strong));
+    color:#fff;box-shadow:0 8px 24px rgba(10,132,255,0.10);
+  }
+
+  /* Form layout */
+  form{display:grid;gap:12px}
+  label{font-size:13px;color:var(--muted);display:block;margin-bottom:6px}
+  input[type="text"], input[type="number"], select{
+    width:100%;padding:12px 14px;border-radius:10px;border:1px solid rgba(7,18,42,0.06);font-size:14px;background:transparent;color:var(--text);
+    backdrop-filter: none;
+  }
+  .row{display:flex;gap:10px}
+  .prefix{padding:10px 12px;border-radius:10px;background:rgba(255,255,255,0.78);border:1px solid rgba(7,18,42,0.04);font-weight:700}
+
+  .mobileWrap{display:flex;gap:8px;align-items:center}
+
+  .buttons{display:flex;gap:10px;margin-top:6px}
+  .btn{
+    padding:12px 14px;border-radius:12px;border:0;cursor:pointer;font-weight:700;min-width:130px;
+    background:linear-gradient(180deg,var(--accent),var(--accent-strong));color:white;box-shadow:0 8px 24px rgba(10,132,255,0.12);
+  }
+  .btn.ghost{background:transparent;border:1px solid var(--subtle);color:var(--text);box-shadow:none}
+
+  .muted-small{color:var(--muted);font-size:13px}
+  .msg{padding:10px;border-radius:10px;font-size:13px}
+  .msg.success{background:rgba(25,135,84,0.08);color:#198754;border:1px solid rgba(25,135,84,0.12)}
+  .msg.error{background:rgba(220,53,69,0.06);color:#dc3545;border:1px solid rgba(220,53,69,0.1)}
+
+  .otpBox{display:flex;gap:8px;align-items:center}
+  .countdown{font-weight:700;color:var(--text)}
+
+  /* Right panel */
+  .right h3{margin:0 0 10px 0;font-size:16px}
+  .userInfo{background:linear-gradient(180deg, rgba(255,255,255,0.6), rgba(255,255,255,0.4));padding:12px;border-radius:12px;border:1px solid var(--subtle);min-height:120px}
+  .small{font-size:12px;color:var(--muted)}
+
+  /* Floating assistive button (dark toggle) */
+  .float-btn{
+    position:fixed; /* keep it visible */
+    right:28px;
+    bottom:28px;
+    width:56px;height:56px;border-radius:50%;
+    display:inline-flex;align-items:center;justify-content:center;cursor:pointer;
+    background: rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.06);
+    backdrop-filter: blur(6px);box-shadow:0 8px 20px rgba(6,10,24,0.25), inset 0 1px 0 rgba(255,255,255,0.02);
+    transition: transform .14s ease, background .14s;
+  }
+  :root.dark .float-btn{ background: rgba(255,255,255,0.04); box-shadow:0 10px 30px rgba(0,0,0,0.6); border:1px solid rgba(255,255,255,0.06); }
+  .float-btn:active{transform:scale(.96)}
+  .float-icon{font-size:18px;line-height:1}
+
+  /* Responsive */
+  @media(max-width:820px){
+    .card{flex-direction:column}
+    .right{width:100%;border-left:none;border-top:1px solid var(--subtle)}
+    .float-btn{right:16px;bottom:16px}
+  }
+</style>
+</head>
+<body>
+  <div class="shell">
+    <div class="card" role="main" aria-label="PBTS Authentication">
+      <div class="left">
+        <div class="brand" aria-hidden="true">
+          <div class="logo">TB</div>
+          <div>
+            <h1>TrackBus — Register or Login</h1>
+            <div class="lead">Mobile (+91) authentication with OTP</div>
+          </div>
+        </div>
+
+        <div class="tabs" role="tablist" aria-label="Auth tabs">
+          <div id="tab-register" class="tab active" role="tab" aria-selected="true">Register</div>
+          <div id="tab-login" class="tab" role="tab" aria-selected="false">Login</div>
+        </div>
+
+        <!-- Register Panel -->
+        <div id="panel-register">
+          <form id="registerForm" autocomplete="off" onsubmit="return false;">
+            <label for="regMobile">Mobile number</label>
+            <div class="mobileWrap">
+              <div class="prefix">+91</div>
+              <input id="regMobile" type="text" inputmode="numeric" placeholder="Enter 10-digit mobile" maxlength="10" required>
+            </div>
+
+            <div class="row">
+              <div style="flex:1">
+                <label for="firstName">First name</label>
+                <input id="firstName" type="text" placeholder="First name" required>
+              </div>
+              <div style="flex:1">
+                <label for="lastName">Last name</label>
+                <input id="lastName" type="text" placeholder="Last name" required>
+              </div>
+            </div>
+
+            <div class="row">
+              <div style="flex:1">
+                <label for="age">Age</label>
+                <input id="age" type="number" min="1" max="120" placeholder="e.g. 28" required>
+              </div>
+              <div style="flex:1">
+                <label for="sex">Sex</label>
+                <select id="sex" required>
+                  <option value="">Select</option>
+                  <option>Male</option>
+                  <option>Female</option>
+                  <option>Other</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="buttons">
+              <button id="btnRegister" class="btn" type="submit">Register</button>
+              <button id="btnClear" class="btn ghost" type="button">Clear</button>
+            </div>
+
+            <div id="regMsg" style="margin-top:10px"></div>
+
+            <div style="margin-top:8px;font-size:12px;color:var(--muted)">
+              Note: new users are created with <code>allowed: false</code>. Admin should flip <code>allowed</code> to <code>true</code> in Firestore to enable driver access.
+            </div>
+          </form>
+        </div>
+
+        <!-- Login Panel -->
+        <div id="panel-login" style="display:none;">
+          <form id="loginForm" autocomplete="off" onsubmit="return false;">
+            <label for="loginMobile">Mobile number</label>
+            <div class="mobileWrap">
+              <div class="prefix">+91</div>
+              <input id="loginMobile" type="text" inputmode="numeric" placeholder="Enter 10-digit mobile" maxlength="10" required>
+            </div>
+
+            <div style="margin-top:8px;">
+              <button id="btnGetOtp" class="btn" type="button">Get OTP</button>
+              <span class="muted-small" style="margin-left:10px;">(OTP is demoed on-screen — in production: integrate SMS provider)</span>
+            </div>
+
+            <div id="otpArea" style="margin-top:12px; display:none;">
+              <label for="otpInput">Enter OTP</label>
+              <div class="otpBox">
+                <input id="otpInput" type="text" inputmode="numeric" maxlength="6" placeholder="6-digit code" style="padding:10px 12px;border-radius:10px;border:1px solid rgba(7,18,42,0.06);width:140px">
+                <button id="btnVerifyOtp" class="btn" type="button">Submit OTP</button>
+                <button id="btnResend" class="btn ghost" type="button">Resend</button>
+              </div>
+              <div style="margin-top:8px;">
+                <span class="small">Time left: <span id="otpCountdown" class="countdown">--:--</span></span>
+                <span id="otpShown" class="small" style="margin-left:12px;color:var(--muted)"></span>
+              </div>
+            </div>
+
+            <div id="loginMsg" style="margin-top:12px;"></div>
+          </form>
+        </div>
+
+      </div>
+
+      <div class="right" aria-live="polite">
+        <h3>Session / Info</h3>
+        <div id="sessionInfo" class="userInfo">
+          <div id="status">Not logged in</div>
+          <div id="userDetails" style="margin-top:8px; display:none;">
+            <div><strong>Mobile:</strong> <span id="udMobile"></span></div>
+            <div><strong>Name:</strong> <span id="udName"></span></div>
+            <div><strong>Age / Sex:</strong> <span id="udAgeSex"></span></div>
+            <div style="margin-top:8px;font-size:12px;color:var(--muted)">After login you will be redirected to driver.html or passenger.html based on your <code>allowed</code> flag in Firestore.</div>
+          </div>
+        </div>
+
+        <footer style="margin-top:12px">
+          <p class="small">Production note: do not rely on client-side role checks alone — use Firebase Authentication + custom claims or server-side admin service for secure role assignment.</p>
+        </footer>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating dark mode toggle -->
+  <button id="assistBtn" class="float-btn" aria-label="Toggle dark mode" title="Toggle light / dark">
+    <span id="assistIcon" class="float-icon">🌙</span>
+  </button>
+
+<script type="module">
+  // ---------- FIREBASE CONFIG (from indexauth.html) ----------
+  const firebaseConfig = {
+  apiKey: "AIzaSyD89CVlNl68cPbdIx4cm5EBS3IH1Nn8E-c",
+  authDomain: "oceans-21fe7.firebaseapp.com",
+  projectId: "oceans-21fe7",
+  storageBucket: "oceans-21fe7.firebasestorage.app",
+  messagingSenderId: "682428054485",
+  appId: "1:682428054485:web:0e7a7be78c971b8f061b5c"
+};
+  // ----------------------------------------------------------
+
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-app.js";
+  import {
+    getFirestore, doc, setDoc, getDoc, updateDoc, serverTimestamp
+  } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore.js";
+
+  const app = initializeApp(firebaseConfig);
+  const db = getFirestore(app);
+
+  /* ---------- DOM refs ---------- */
+  const tabReg = document.getElementById('tab-register');
+  const tabLogin = document.getElementById('tab-login');
+  const panelReg = document.getElementById('panel-register');
+  const panelLogin = document.getElementById('panel-login');
+
+  // register panel
+  const regForm = document.getElementById('registerForm');
+  const regMobile = document.getElementById('regMobile');
+  const firstName = document.getElementById('firstName');
+  const lastName = document.getElementById('lastName');
+  const ageInput = document.getElementById('age');
+  const sexInput = document.getElementById('sex');
+  const regMsg = document.getElementById('regMsg');
+  const btnClear = document.getElementById('btnClear');
+
+  // login panel
+  const loginMobile = document.getElementById('loginMobile');
+  const btnGetOtp = document.getElementById('btnGetOtp');
+  const otpArea = document.getElementById('otpArea');
+  const otpInput = document.getElementById('otpInput');
+  const btnVerifyOtp = document.getElementById('btnVerifyOtp');
+  const btnResend = document.getElementById('btnResend');
+  const otpCountdown = document.getElementById('otpCountdown');
+  const otpShown = document.getElementById('otpShown');
+  const loginMsg = document.getElementById('loginMsg');
+
+  // session right panel
+  const statusEl = document.getElementById('status');
+  const udMobile = document.getElementById('udMobile');
+  const udName = document.getElementById('udName');
+  const udAgeSex = document.getElementById('udAgeSex');
+  const userDetails = document.getElementById('userDetails');
+
+  /* ---------- Helpers ---------- */
+  function showMsg(el, text, type='success'){
+    el.innerHTML = `<div class="msg ${type==='success'?'success':'error'}">${text}</div>`;
+    setTimeout(()=>{ if(el) el.innerHTML=''; },6000);
+  }
+  function fmtMobile(v){ return (v||'').replace(/\D/g,'').slice(-10); }
+  function docIdForMobile(mobile){ return `+91${mobile}`; }
+
+  // Tabs
+  tabReg.onclick = ()=>{ tabReg.classList.add('active'); tabReg.setAttribute('aria-selected','true'); tabLogin.classList.remove('active'); tabLogin.setAttribute('aria-selected','false'); panelReg.style.display='block'; panelLogin.style.display='none'; };
+  tabLogin.onclick = ()=>{ tabLogin.classList.add('active'); tabLogin.setAttribute('aria-selected','true'); tabReg.classList.remove('active'); tabReg.setAttribute('aria-selected','false'); panelLogin.style.display='block'; panelReg.style.display='none'; };
+
+  /* ---------- REGISTER: write users/<+91...> with allowed:false ---------- */
+  document.getElementById('btnRegister').addEventListener('click', async () => {
+    const mobile = fmtMobile(regMobile.value);
+    const fname = (firstName.value||'').trim();
+    const lname = (lastName.value||'').trim();
+    const age = Number(ageInput.value);
+    const sex = sexInput.value;
+
+    if(mobile.length !== 10){ showMsg(regMsg, 'Please enter a valid 10-digit mobile number.', 'error'); return; }
+    if(!fname){ showMsg(regMsg, 'Enter first name.', 'error'); return; }
+    if(!lname){ showMsg(regMsg, 'Enter last name.', 'error'); return; }
+    if(!age || age < 1 || age > 120){ showMsg(regMsg, 'Enter a valid age.', 'error'); return; }
+    if(!sex){ showMsg(regMsg, 'Select sex.', 'error'); return; }
+
+    const id = docIdForMobile(mobile);
+    try {
+      const userRef = doc(db, 'users', id);
+      const existing = await getDoc(userRef);
+      if (existing.exists()){
+        showMsg(regMsg, 'Mobile already registered. Please login.', 'error');
+        return;
+      }
+      // create user record with allowed:false (admin must flip to true for driver access)
+      await setDoc(userRef, {
+        mobile: `+91${mobile}`,
+        firstName: fname,
+        lastName: lname,
+        age,
+        sex,
+        allowed: false,
+        createdAt: serverTimestamp()
+      });
+      showMsg(regMsg, 'Registration successful! Contact admin to enable driver access (allowed=false by default).', 'success');
+      regForm.reset();
+      // set the login mobile field so user can immediately login
+      loginMobile.value = mobile;
+    } catch(err){
+      console.error('register err', err);
+      showMsg(regMsg, 'Registration failed — check console.', 'error');
+    }
+  });
+
+  btnClear.addEventListener('click', ()=> regForm.reset());
+
+  /* ---------- OTP flow using Firestore (demo) ---------- */
+  // otps/<+91XXXXXXXXXX> { otp, expiresAt, sentAt }
+  const OTP_TTL_MS = 2 * 60 * 1000;
+  const RESEND_COOLDOWN_MS = 30 * 1000;
+  let otpTimerInterval = null;
+
+  async function canResend(mobile){
+    const id = docIdForMobile(mobile);
+    const d = await getDoc(doc(db, 'otps', id));
+    if (!d.exists()) return true;
+    const info = d.data();
+    // sentAt may be a Firestore Timestamp; convert safely
+    const sentAtMillis = (info.sentAt && info.sentAt.toMillis) ? info.sentAt.toMillis() : (info.sentAt || 0);
+    const allowedAt = sentAtMillis + RESEND_COOLDOWN_MS;
+    return Date.now() >= allowedAt;
+  }
+
+  function startCountdown(expiresAtMs){
+    clearInterval(otpTimerInterval);
+    function update(){
+      const left = expiresAtMs - Date.now();
+      if (left <= 0){ otpCountdown.textContent = '00:00'; clearInterval(otpTimerInterval); otpArea.style.display = 'none'; otpShown.textContent = 'OTP expired'; return; }
+      const mins = Math.floor(left / 60000);
+      const secs = Math.floor((left % 60000) / 1000);
+      otpCountdown.textContent = `${String(mins).padStart(2,'0')}:${String(secs).padStart(2,'0')}`;
+    }
+    update();
+    otpTimerInterval = setInterval(update, 500);
+  }
+
+  function generateOtp(){ return String(Math.floor(100000 + Math.random()*900000)); }
+
+  btnGetOtp.addEventListener('click', async () => {
+    const mobile = fmtMobile(loginMobile.value);
+    if (mobile.length !== 10){ showMsg(loginMsg, 'Enter valid 10-digit mobile.', 'error'); return; }
+    // check resend cooldown in Firestore
+    try {
+      if (!await canResend(mobile)){
+        showMsg(loginMsg, 'Please wait before resending OTP.', 'error'); return;
+      }
+      const otp = generateOtp();
+      const expiresAt = Date.now() + OTP_TTL_MS;
+      const id = docIdForMobile(mobile);
+      await setDoc(doc(db, 'otps', id), {
+        otp,
+        expiresAt,
+        sentAt: serverTimestamp()
+      });
+      // show OTP on-screen in demo mode
+      otpArea.style.display = 'block';
+      otpInput.value = '';
+      otpShown.textContent = `Demo OTP: ${otp}`;
+      showMsg(loginMsg, 'OTP generated (demo) — check the screen. In production use SMS provider.', 'success');
+      startCountdown(expiresAt);
+      // disable resend button briefly visually
+      btnResend.disabled = true; let rc = Math.ceil(RESEND_COOLDOWN_MS/1000);
+      const rcInt = setInterval(()=>{ rc--; if(rc<=0){ clearInterval(rcInt); btnResend.disabled=false; btnResend.textContent='Resend'; } else btnResend.textContent=`Resend (${rc}s)`; },1000);
+    } catch(err){
+      console.error('get otp err', err);
+      showMsg(loginMsg, 'Failed to request OTP.', 'error');
+    }
+  });
+
+  btnResend.addEventListener('click', ()=> btnGetOtp.click());
+
+  btnVerifyOtp.addEventListener('click', async () => {
+    const mobile = fmtMobile(loginMobile.value);
+    const entered = (otpInput.value||'').replace(/\D/g,'').trim();
+    if (mobile.length !== 10){ showMsg(loginMsg, 'Mobile invalid', 'error'); return; }
+    if (entered.length !== 6){ showMsg(loginMsg, 'Enter 6-digit OTP', 'error'); return; }
+    try {
+      const id = docIdForMobile(mobile);
+      const snap = await getDoc(doc(db, 'otps', id));
+      if (!snap.exists()){ showMsg(loginMsg, 'No OTP found or expired. Request again.', 'error'); return; }
+      const info = snap.data();
+      if (Date.now() > info.expiresAt){ showMsg(loginMsg, 'OTP expired. Request again.', 'error'); return; }
+      if (info.otp !== entered){ showMsg(loginMsg, 'OTP does not match.', 'error'); return; }
+
+      // OTP ok -> load (or create) user profile and redirect by allowed flag
+      const userRef = doc(db, 'users', id);
+      const userSnap = await getDoc(userRef);
+      if (!userSnap.exists()){
+        // user not registered — create minimal profile (allowed:false).
+        await setDoc(userRef, {
+          mobile: `+91${mobile}`,
+          firstName: '',
+          lastName: '',
+          age: null,
+          sex: '',
+          allowed: false,
+          createdAt: serverTimestamp()
+        });
+      }
+      const userDoc = await getDoc(userRef);
+      const userData = userDoc.data() || {};
+      // SHOW small info in right panel (no session stored)
+      statusEl.textContent = 'Logged in (temporary)';
+      udMobile.textContent = userData.mobile || `+91${mobile}`;
+      udName.textContent = `${userData.firstName || '—'} ${userData.lastName || ''}`.trim();
+      udAgeSex.textContent = `${userData.age || '—'} / ${userData.sex || '—'}`;
+      userDetails.style.display = 'block';
+
+      // IMPORTANT: do not save session in localStorage (per request).
+      // Immediately redirect according to allowed flag.
+      const allowed = !!userData.allowed;
+      if (allowed){
+        // driver
+        window.location.href = 'driver.html';
+      } else {
+        // passenger
+        window.location.href = 'passenger.html';
+      }
+    } catch(err){
+      console.error('verify otp err', err);
+      showMsg(loginMsg, 'OTP verification failed — check console.', 'error');
+    }
+  });
+
+  // small accessibility helpers
+  loginMobile.addEventListener('keydown', (e)=>{ if(e.key === 'Enter'){ e.preventDefault(); btnGetOtp.click(); } });
+  otpInput.addEventListener('keydown', (e)=>{ if(e.key === 'Enter'){ e.preventDefault(); btnVerifyOtp.click(); } });
+
+  // nothing saved to localStorage/sessionStorage for session persistence (per request)
+
+  /* ---------- Floating dark-mode toggle (kept from Untitled-123) ---------- */
+  const assistBtn = document.getElementById('assistBtn');
+  const assistIcon = document.getElementById('assistIcon');
+
+  function setDarkMode(enabled){
+    const htmlEl = document.documentElement;
+    if (enabled){
+      htmlEl.classList.add('dark');
+      localStorage.setItem('darkPBTS','1');
+      assistIcon.textContent = '☀️';
+      assistBtn.setAttribute('aria-pressed','true');
+      assistBtn.title = 'Switch to light mode';
+    } else {
+      htmlEl.classList.remove('dark');
+      localStorage.removeItem('darkPBTS');
+      assistIcon.textContent = '🌙';
+      assistBtn.setAttribute('aria-pressed','false');
+      assistBtn.title = 'Switch to dark mode';
+    }
+  }
+  assistBtn.addEventListener('click', ()=> setDarkMode(!document.documentElement.classList.contains('dark')));
+  assistBtn.addEventListener('keydown', (e)=>{ if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); assistBtn.click(); } });
+  if (localStorage.getItem('darkPBTS')) setDarkMode(true);
+  else setDarkMode(false);
+
+</script>
+</body>
+</html>

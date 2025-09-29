@@ -1,0 +1,752 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Driver — Bus Tracker (Driver UI)</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    :root{
+      --bg-0: #f6f7fb;
+      --bg-1: #ffffff;
+      --panel-glass: rgba(255,255,255,0.78);
+      --panel-surface: rgba(255,255,255,0.92);
+      --muted: #6b7280;
+      --accent: #0a84ff;
+      --accent-strong: #006be6;
+      --card-shadow: 0 10px 40px rgba(6,10,24,0.08);
+      --radius: 12px;
+      --text: #07122a;
+      --subtle: rgba(7,18,42,0.06);
+      --glass-blur: 8px;
+      --route-color: #0a84ff;
+      --station-fill: #60a5fa;
+      --station-stroke: #07122a;
+      --bus-color: #0a84ff;
+    }
+
+    /* DARK THEME — SOLID, matching user.html look; controls are fully opaque & high-contrast */
+    body.dark {
+      --bg-0: #06070a;
+      --bg-1: #0b1116;
+      --panel-glass: rgba(15,18,22,1);       /* fully opaque */
+      --panel-surface: rgba(20,24,28,1);     /* fully opaque */
+      --muted: #9aa4b2;
+      --accent: #55b6ff;
+      --accent-strong: #72c7ff;
+      --card-shadow: 0 14px 40px rgba(0,0,0,0.6);
+      --text: #e6eef8;
+      --subtle: rgba(255,255,255,0.06);
+      --glass-blur: 0px;
+      --route-color: #7fd4ff;
+      --station-fill: #2aa7ff;
+      --station-stroke: #e6eef8;
+      --bus-color: #7fd4ff;
+    }
+
+    html,body{height:100%;margin:0;font-family: -apple-system, "SF Pro Text", "SF Pro Display", Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; background:var(--bg-0); color:var(--text); -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale;}
+    *{box-sizing:border-box}
+    a{color:var(--accent)}
+
+    /* Map */
+    #map{ position:fixed; top:0; left:0; right:0; bottom:0; z-index:0; }
+    .leaflet-container{height:100% !important;width:100% !important;}
+
+    /* Top bar */
+    #top{
+      position:fixed; top:16px; left:50%; transform:translateX(-50%); z-index:1400;
+      height:56px; display:flex; align-items:center; gap:10px;
+      padding:6px 10px; border-radius:12px; background:var(--panel-glass);
+      backdrop-filter: blur(var(--glass-blur)); box-shadow:var(--card-shadow); border:1px solid var(--subtle);
+      max-width:760px; min-width:360px;
+    }
+    .brand{ font-weight:800; letter-spacing:0.2px; font-size:15px; color:var(--text); }
+
+    select, input[type="text"], input[type="email"], input[type="password"], input[type="number"] {
+      height:40px; padding:8px 10px; border-radius:10px; border:1px solid var(--subtle);
+      background:linear-gradient(180deg, var(--panel-surface), transparent); font-size:14px; outline:none; color:var(--text);
+    }
+
+    .primary-btn, .primary {
+      height:36px; padding:6px 10px; border-radius:10px; border:none; cursor:pointer;
+      background:var(--accent); color:white; font-weight:700; box-shadow: 0 8px 24px rgba(10,132,255,0.14);
+      font-size:14px;
+    }
+
+    .ghost {
+      height:36px; padding:6px 10px; border-radius:10px; border:1px solid var(--subtle);
+      background:transparent; cursor:pointer; font-weight:700;
+    }
+
+    .switch {
+      --w:44px; --h:26px; --pad:3px;
+      position:relative; width:var(--w); height:var(--h); border-radius:999px; display:inline-block;
+      background:rgba(11,18,30,0.08); padding:var(--pad); box-sizing:border-box; cursor:pointer;
+      transition: background .18s ease, box-shadow .18s;
+    }
+    .switch .knob {
+      width:calc(var(--h) - var(--pad)*2); height:calc(var(--h) - var(--pad)*2); border-radius:50%;
+      background:#fff; box-shadow: 0 6px 14px rgba(11,18,30,0.12); transform:translateX(0); transition: transform .18s cubic-bezier(.2,.9,.2,1);
+    }
+    .switch.on { background: linear-gradient(90deg, var(--accent), var(--accent-strong)); }
+    .switch.on .knob { transform: translateX(calc(var(--w) - var(--h))); box-shadow:0 8px 20px rgba(10,132,255,0.14) }
+
+    /* Controls panel (right) */
+    .controls-panel {
+      position: fixed;
+      right: 16px;
+      top: 96px;
+      width: 320px;
+      max-height: calc(100vh - 120px);
+      z-index: 1300;
+    }
+    .card {
+      width: 100%;
+      background: linear-gradient(180deg, var(--panel-surface), var(--panel-surface));
+      border-radius: 12px;
+      padding: 12px;
+      box-shadow: var(--card-shadow);
+      border: 1px solid var(--subtle);
+      display:flex;
+      flex-direction:column;
+      gap:10px;
+    }
+    .card h3{ margin:0; font-size:15px; font-weight:800; }
+    .muted { color:var(--muted); font-size:13px; }
+
+    .small { font-size:13px; color:var(--muted); }
+
+    .pass-count { font-weight:700; text-align:center; padding:8px; border-radius:8px; border:1px solid rgba(14,165,233,0.12); background:linear-gradient(180deg, rgba(255,255,255,0.8), transparent) }
+
+    #stationActions { padding:10px; border-radius:8px; background:var(--panel-glass); font-size:14px; color:var(--text); }
+
+    @media (max-width:980px){
+      .controls-panel{ right:12px; top:84px; width:280px; }
+      #top { max-width: calc(100% - 32px); left:50%; transform:translateX(-50%); }
+    }
+
+    .leaflet-control-container { z-index: 1200 !important; }
+    .leaflet-tooltip.my-tooltip { background: var(--panel-surface); color: var(--text); border-radius:10px; padding:8px; border:1px solid var(--subtle); box-shadow:var(--card-shadow); }
+    body.dark .leaflet-tooltip.my-tooltip { background: rgba(14,16,18,0.98); color: var(--text); border:1px solid rgba(255,255,255,0.05); }
+
+    /* SPECIFIC DARK SIDEBAR ADJUSTMENTS: inputs/buttons/selects inside the controls panel in dark mode */
+    body.dark .controls-panel .card {
+      background: var(--panel-surface) !important;
+      border-color: rgba(255,255,255,0.06) !important;
+    }
+    body.dark .controls-panel input,
+    body.dark .controls-panel select,
+    body.dark .controls-panel .pass-count {
+      background: rgba(255,255,255,0.03);
+      color: var(--text);
+      border: 1px solid rgba(255,255,255,0.04);
+    }
+    body.dark .controls-panel .ghost {
+      background: transparent;
+      border: 1px solid rgba(255,255,255,0.06);
+      color: var(--text);
+    }
+    body.dark .controls-panel .primary-btn {
+      background: var(--accent);
+      color: white;
+      box-shadow: 0 8px 20px rgba(10,132,255,0.18);
+    }
+    /* Ensure text contrast in cards is correct */
+    body.dark .controls-panel, body.dark .controls-panel .card, body.dark .controls-panel .card * { color: var(--text) !important; }
+
+    /* stronger contrast for route & markers in dark mode */
+    body.dark .leaflet-interactive { filter: none !important; }
+
+  </style>
+</head>
+<body>
+  <div id="top" role="banner" aria-label="Driver header">
+    <div class="brand">Driver — Bus Tracker</div>
+    <div style="flex:1"></div>
+    <div style="display:flex;gap:8px;align-items:center">
+      <button id="refreshBtn" class="ghost" title="Center map">Center</button>
+      <div id="status" class="small" style="min-width:90px;text-align:right">Not sharing</div>
+      <div style="width:8px"></div>
+      <div id="darkSwitch" class="switch" role="switch" aria-checked="false" title="Toggle dark mode" style="margin-left:6px">
+        <div class="knob"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="map" aria-label="Map of route and buses"></div>
+
+  <div class="controls-panel">
+    <div class="card" id="mainCard" aria-hidden="false">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div>
+          <div style="font-weight:800" id="driverTitle">Driver controls</div>
+          <div class="small muted">Assigned route shown below</div>
+        </div>
+        <button id="signOutBtn" class="ghost" title="Sign out (if using Firebase Auth)">Sign out</button>
+      </div>
+
+      <div style="margin-top:8px">
+        <input id="busId" placeholder="BUS_ID" />
+      </div>
+
+      <div style="margin-top:8px">
+        <label class="small" style="display:block;margin-bottom:6px">Assigned Route</label>
+        <select id="routeSelect"></select>
+      </div>
+
+      <div style="margin-top:8px">
+        <select id="busSelect" style="margin-top:8px;width:100%"></select>
+      </div>
+
+      <div style="display:flex;gap:8px;margin-top:12px">
+        <button id="startSim" class="primary-btn" style="flex:1">Start Smooth Sim</button>
+        <button id="useGps" class="ghost" style="flex:1">Use GPS</button>
+      </div>
+
+      <div style="display:flex;gap:8px;margin-top:10px">
+        <button id="stopAll" class="ghost" style="flex:1">Stop</button>
+        <button id="setSpeedBtn" class="primary-btn" style="flex:1">Set Speed</button>
+      </div>
+
+      <div style="margin-top:12px">
+        <label class="small" style="display:block;margin-bottom:6px">Passengers onboard</label>
+        <div style="display:flex;gap:8px;align-items:center">
+          <button id="decP" class="ghost" style="width:56px">-</button>
+          <div id="passCount" class="pass-count">0</div>
+          <button id="incP" class="primary-btn" style="width:56px">+</button>
+        </div>
+      </div>
+
+      <div style="margin-top:12px">
+        <label class="small" style="display:block;margin-bottom:6px">Station actions</label>
+        <div id="stationActions">— no station reached yet —</div>
+      </div>
+
+      <div style="margin-top:12px">
+        <label class="small" style="display:block;margin-bottom:6px">Speed (km/h)</label>
+        <div style="display:flex;gap:8px;align-items:center">
+          <input id="speedInput" type="number" value="120" min="5" max="500" style="width:100px" />
+          <div class="muted" style="font-size:13px">Simulation speed</div>
+        </div>
+      </div>
+
+      <div class="muted" style="margin-top:10px;font-size:13px">Admin notes: Add auth / drivers/{uid} mapping if you want driver locking.</div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script type="module">
+    // Correct Firebase imports — keep names that work with firebase modular SDK
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-app.js";
+    import { getAuth, signInWithEmailAndPassword, signOut as fbSignOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-auth.js";
+    import { getFirestore, doc, getDoc, setDoc, updateDoc } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore.js";
+
+    // ====== config (same as you had) ======
+    const firebaseConfig = {
+  apiKey: "AIzaSyD89CVlNl68cPbdIx4cm5EBS3IH1Nn8E-c",
+  authDomain: "oceans-21fe7.firebaseapp.com",
+  projectId: "oceans-21fe7",
+  storageBucket: "oceans-21fe7.firebasestorage.app",
+  messagingSenderId: "682428054485",
+  appId: "1:682428054485:web:0e7a7be78c971b8f061b5c"
+};
+
+    // =========================================
+
+    // ROUTES (unchanged)
+    const ROUTES = [
+      {
+        id: 'R_CP', title: 'Chandigarh → Patiala',
+        stations: [
+          { id:'CP_ST01', name:'Chandigarh Station', lat:30.7333, lng:76.7794 },
+          { id:'CP_ST02', name:'Sector 7', lat:30.7390, lng:76.7850 },
+          { id:'CP_ST03', name:'Sector 8', lat:30.7350, lng:76.7900 },
+          { id:'CP_ST04', name:'Sector 17', lat:30.7250, lng:76.7890 },
+          { id:'CP_ST05', name:'Mansa Devi', lat:30.7160, lng:76.7950 },
+          { id:'CP_ST06', name:'Industrial Area', lat:30.7000, lng:76.8000 },
+          { id:'CP_ST07', name:'NH Junction', lat:30.6850, lng:76.7950 },
+          { id:'CP_ST08', name:'Baddi Link', lat:30.6700, lng:76.7900 },
+          { id:'CP_ST09', name:'Small Town A', lat:30.6550, lng:76.7800 },
+          { id:'CP_ST10', name:'Midpoint A', lat:30.6400, lng:76.7700 },
+          { id:'CP_ST11', name:'Midpoint B', lat:30.6250, lng:76.7450 },
+          { id:'CP_ST12', name:'Village Cross', lat:30.6050, lng:76.7350 },
+          { id:'CP_ST13', name:'Town Junction', lat:30.6000, lng:76.7500 },
+          { id:'CP_ST14', name:'Bridge Crossing', lat:30.5800, lng:76.7400 },
+          { id:'CP_ST15', name:'River Side', lat:30.5600, lng:76.7300 },
+          { id:'CP_ST16', name:'Outskirts N', lat:30.5400, lng:76.7100 },
+          { id:'CP_ST17', name:'Small Hamlet', lat:30.5100, lng:76.6800 },
+          { id:'CP_ST18', name:'Near Outskirts', lat:30.5000, lng:76.6667 },
+          { id:'CP_ST19', name:'Suburb Area', lat:30.4100, lng:76.5400 },
+          { id:'CP_ST20', name:'Patiala Station', lat:30.3210, lng:76.4081 }
+        ]
+      },
+      {
+        id: 'R_CL', title: 'Chandigarh → Ludhiana',
+        stations: [
+          { id:'CL_ST01', name:'Chandigarh Station', lat:30.7333, lng:76.7794 },
+          { id:'CL_ST02', name:'Sector 1', lat:30.7310, lng:76.7805 },
+          { id:'CL_ST03', name:'Sector 22', lat:30.7300, lng:76.7800 },
+          { id:'CL_ST04', name:'Railway Colony', lat:30.7190, lng:76.7870 },
+          { id:'CL_ST05', name:'Kharar Bypass', lat:30.7000, lng:76.8050 },
+          { id:'CL_ST06', name:'Mullanpur', lat:30.6880, lng:76.8350 },
+          { id:'CL_ST07', name:'Haryana Border', lat:30.6860, lng:76.8600 },
+          { id:'CL_ST08', name:'Samrala Road', lat:30.7000, lng:76.9000 },
+          { id:'CL_ST09', name:'Small Town B', lat:30.7300, lng:76.9200 },
+          { id:'CL_ST10', name:'Connector A', lat:30.7500, lng:76.9300 },
+          { id:'CL_ST11', name:'Connector B', lat:30.7800, lng:76.9200 },
+          { id:'CL_ST12', name:'Cross Road', lat:30.8200, lng:76.9000 },
+          { id:'CL_ST13', name:'Approach West', lat:30.8500, lng:76.8800 },
+          { id:'CL_ST14', name:'Ludhiana Outskirts', lat:30.8800, lng:75.7800 },
+          { id:'CL_ST15', name:'Industrial Belt', lat:30.8900, lng:75.8200 },
+          { id:'CL_ST16', name:'Gill Area', lat:30.9070, lng:75.8390 },
+          { id:'CL_ST17', name:'Ferozepur Road', lat:30.9030, lng:75.8420 },
+          { id:'CL_ST18', name:'Rail Crossing', lat:30.8990, lng:75.8470 },
+          { id:'CL_ST19', name:'Station East', lat:30.9010, lng:75.8550 },
+          { id:'CL_ST20', name:'Ludhiana Station', lat:30.9000, lng:75.8573 }
+        ]
+      },
+      {
+        id: 'R_LP', title: 'Ludhiana → Patiala',
+        stations: [
+          { id:'LP_ST01', name:'Ludhiana Station', lat:30.9000, lng:75.8573 },
+          { id:'LP_ST02', name:'Ghumar Mandi', lat:30.8980, lng:75.8600 },
+          { id:'LP_ST03', name:'Industrial Link', lat:30.8800, lng:75.8800 },
+          { id:'LP_ST04', name:'Samrala Junction', lat:30.7600, lng:75.9200 },
+          { id:'LP_ST05', name:'Khanna Road', lat:30.7000, lng:75.9600 },
+          { id:'LP_ST06', name:'Rural A', lat:30.6600, lng:75.9900 },
+          { id:'LP_ST07', name:'Kapurthala Bypass', lat:30.6200, lng:75.9600 },
+          { id:'LP_ST08', name:'Payal Town', lat:30.5400, lng:75.8500 },
+          { id:'LP_ST09', name:'Mandi Village', lat:30.5000, lng:75.8200 },
+          { id:'LP_ST10', name:'Mandi Fateh', lat:30.4200, lng:75.7200 },
+          { id:'LP_ST11', name:'Connector C', lat:30.4700, lng:75.9000 },
+          { id:'LP_ST12', name:'Small Junction', lat:30.4800, lng:76.0000 },
+          { id:'LP_ST13', name:'Banur Link', lat:30.5000, lng:76.1000 },
+          { id:'LP_ST14', name:'Banur Town', lat:30.5200, lng:76.2400 },
+          { id:'LP_ST15', name:'Outer Bypass', lat:30.4600, lng:76.3200 },
+          { id:'LP_ST16', name:'Near Outskirts A', lat:30.4200, lng:76.4200 },
+          { id:'LP_ST17', name:'Near Outskirts B', lat:30.3850, lng:76.4600 },
+          { id:'LP_ST18', name:'Suburb East', lat:30.3500, lng:76.4900 },
+          { id:'LP_ST19', name:'Suburb West', lat:30.3400, lng:76.4500 },
+          { id:'LP_ST20', name:'Patiala Station', lat:30.3210, lng:76.4081 }
+        ]
+      },
+      {
+        id: 'R_LJ', title: 'Ludhiana → Jalandhar',
+        stations: [
+          { id:'LJ_ST01', name:'Ludhiana Station', lat:30.9000, lng:75.8573 },
+          { id:'LJ_ST02', name:'Ferozepur Rd', lat:30.9050, lng:75.8400 },
+          { id:'LJ_ST03', name:'Dhandari Kalan', lat:30.9150, lng:75.8200 },
+          { id:'LJ_ST04', name:'Mandi A', lat:30.9400, lng:75.8100 },
+          { id:'LJ_ST05', name:'Mandi B', lat:30.9700, lng:75.8050 },
+          { id:'LJ_ST06', name:'Jagraon Link', lat:31.0000, lng:75.8000 },
+          { id:'LJ_ST07', name:'Nakodar Road', lat:31.0500, lng:75.8100 },
+          { id:'LJ_ST08', name:'Small Town C', lat:31.0900, lng:75.8000 },
+          { id:'LJ_ST09', name:'Phagwara Approach', lat:31.1500, lng:75.7850 },
+          { id:'LJ_ST10', name:'Phagwara Center', lat:31.2220, lng:75.7710 },
+          { id:'LJ_ST11', name:'Phagwara East', lat:31.2400, lng:75.7600 },
+          { id:'LJ_ST12', name:'Adampur Link', lat:31.3000, lng:75.7200 },
+          { id:'LJ_ST13', name:'Adampur Town', lat:31.3600, lng:75.6500 },
+          { id:'LJ_ST14', name:'Rural Node', lat:31.3200, lng:75.6300 },
+          { id:'LJ_ST15', name:'Connector D', lat:31.3100, lng:75.6000 },
+          { id:'LJ_ST16', name:'City approach', lat:31.3300, lng:75.5900 },
+          { id:'LJ_ST17', name:'Near Station', lat:31.3250, lng:75.5750 },
+          { id:'LJ_ST18', name:'Jalandhar East', lat:31.3260, lng:75.5780 },
+          { id:'LJ_ST19', name:'Jalandhar West', lat:31.3240, lng:75.5740 },
+          { id:'LJ_ST20', name:'Jalandhar Station', lat:31.3260, lng:75.5762 }
+        ]
+      }
+    ];
+
+    // UI elements
+    const mainPage = document.getElementById('mainCard');
+    const busIdEl = document.getElementById('busId');
+    const routeSelectEl = document.getElementById('routeSelect');
+    const startSimBtn = document.getElementById('startSim');
+    const useGpsBtn = document.getElementById('useGps');
+    const stopAllBtn = document.getElementById('stopAll');
+    const passCountEl = document.getElementById('passCount');
+    const incPBtn = document.getElementById('incP');
+    const decPBtn = document.getElementById('decP');
+    const stationActionsEl = document.getElementById('stationActions');
+    const statusEl = document.getElementById('status');
+    const speedInput = document.getElementById('speedInput');
+    const setSpeedBtn = document.getElementById('setSpeedBtn');
+    const busSelectEl = document.getElementById('busSelect');
+    const signOutBtn = document.getElementById('signOutBtn');
+    const darkSwitch = document.getElementById('darkSwitch');
+    const refreshBtn = document.getElementById('refreshBtn');
+
+    // fill routeSelect options
+    ROUTES.forEach(r => { const o=document.createElement('option'); o.value=r.id; o.textContent=r.title; routeSelectEl.appendChild(o); });
+
+    // Buses per route
+    const BUSES_PER_ROUTE = 2;
+    function makeBusesList(routes, nPerRoute){
+      const list = {};
+      for (const r of routes){
+        const arr = [];
+        for (let i=1;i<=nPerRoute;i++){
+          arr.push(`${r.id}_BUS_${i}`);
+        }
+        list[r.id] = arr;
+      }
+      return list;
+    }
+    const BUSES_BY_ROUTE = makeBusesList(ROUTES, BUSES_PER_ROUTE);
+
+    function populateBusSelect(routeId){
+      busSelectEl.innerHTML = '';
+      const buses = BUSES_BY_ROUTE[routeId] || [];
+      if (!buses.length){ const opt=document.createElement('option'); opt.value=''; opt.textContent='No buses'; busSelectEl.appendChild(opt); busSelectEl.disabled=true; return; }
+      for (const b of buses){ const o=document.createElement('option'); o.value=b; o.textContent=b; busSelectEl.appendChild(o); }
+      busSelectEl.disabled = false;
+    }
+
+    // --- Map and drawing ---
+    let map = null;
+    let lightLayer = null;
+    let darkLayer = null;
+    let currentBaseIsDark = false;
+    let routeCoords = [];
+    let routeLine = null;
+    let stationMarkers = [];
+    let busMarker = null;
+    let currentRoute = ROUTES[0];
+
+    function createBusIcon(){
+      const svg = encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='44' height='44' viewBox='0 0 24 24'><rect x='2' y='4' width='20' height='12' rx='2' fill='#2563eb'/><circle cx='7.2' cy='17.2' r='1.6' fill='#fff'/><circle cx='16.8' cy='17.2' r='1.6' fill='#fff'/></svg>`);
+      return L.divIcon({ html:`<img src="data:image/svg+xml;utf8,${svg}" style="width:44px;height:44px"/>`, className:'', iconSize:[44,44], iconAnchor:[22,22] });
+    }
+
+    function coordToOSRM(pt){ return `${pt[1]},${pt[0]}`; }
+    async function fetchRoadRoute(points){
+      try {
+        const coordsStr = points.map(coordToOSRM).join(';');
+        const url = `https://router.project-osrm.org/route/v1/driving/${coordsStr}?overview=full&geometries=geojson`;
+        const resp = await fetch(url);
+        if (!resp.ok) throw new Error('Routing failed: '+resp.status);
+        const j = await resp.json();
+        if (!j.routes || !j.routes.length) throw new Error('No routes');
+        return j.routes[0].geometry.coordinates.map(c => [c[1], c[0]]);
+      } catch(err){ console.warn('fetchRoadRoute err', err); return null; }
+    }
+
+    function createMapIfNeeded(){
+      if (map) return;
+      map = L.map('map').setView([30.7,76.7], 10);
+
+      // two base layers: light (OSM) and dark (CartoDB Dark Matter)
+      lightLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' });
+      darkLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { maxZoom: 19, attribution: '&copy; CartoDB' });
+
+      currentBaseIsDark = document.body.classList.contains('dark');
+      if (currentBaseIsDark) darkLayer.addTo(map); else lightLayer.addTo(map);
+
+      routeCoords = currentRoute.stations.map(s => [s.lat, s.lng]);
+      routeLine = L.polyline(routeCoords, { color: getComputedStyle(document.documentElement).getPropertyValue('--route-color').trim() || '#60a5fa', weight:4, opacity:0.95, dashArray:'6 6' }).addTo(map);
+      stationMarkers = [];
+      currentRoute.stations.forEach(s => {
+        const mk = L.circleMarker([s.lat,s.lng], { radius:6, color: getComputedStyle(document.documentElement).getPropertyValue('--station-stroke').trim() || '#0f172a', fillColor: getComputedStyle(document.documentElement).getPropertyValue('--station-fill').trim() || '#93c5fd', fillOpacity:1, weight:2 }).addTo(map);
+        mk.bindPopup(`${s.name}`);
+        stationMarkers.push(mk);
+      });
+      busMarker = L.marker(routeCoords[0], { icon: createBusIcon() }).addTo(map);
+      try { map.fitBounds(routeLine.getBounds(), {padding:[40,40]}); } catch(e){}
+    }
+
+    function updateBaseLayerForTheme(){
+      if (!map || !lightLayer || !darkLayer) return;
+      const shouldBeDark = document.body.classList.contains('dark');
+      if (shouldBeDark === currentBaseIsDark) return;
+      currentBaseIsDark = shouldBeDark;
+      if (shouldBeDark){
+        if (map.hasLayer(lightLayer)) map.removeLayer(lightLayer);
+        if (!map.hasLayer(darkLayer)) darkLayer.addTo(map);
+      } else {
+        if (map.hasLayer(darkLayer)) map.removeLayer(darkLayer);
+        if (!map.hasLayer(lightLayer)) lightLayer.addTo(map);
+      }
+    }
+
+    function resetRouteOnMap(route){
+      currentRoute = route;
+      if (!map) createMapIfNeeded();
+      try { if (routeLine) map.removeLayer(routeLine); } catch(e){}
+      stationMarkers.forEach(m => { try{ map.removeLayer(m); }catch(e){} });
+      stationMarkers = [];
+      routeCoords = route.stations.map(s => [s.lat, s.lng]);
+      routeLine = L.polyline(routeCoords, { color:getComputedStyle(document.documentElement).getPropertyValue('--route-color').trim() || '#60a5fa', weight:4, opacity:0.95, dashArray:'6 6' }).addTo(map);
+      route.stations.forEach(s => {
+        const mk = L.circleMarker([s.lat,s.lng], { radius:6, color:getComputedStyle(document.documentElement).getPropertyValue('--station-stroke').trim() || '#0f172a', fillColor:getComputedStyle(document.documentElement).getPropertyValue('--station-fill').trim() || '#93c5fd', fillOpacity:1, weight:2 }).addTo(map);
+        mk.bindPopup(`${s.name}`);
+        stationMarkers.push(mk);
+      });
+      try { if (busMarker) map.removeLayer(busMarker); } catch(e){}
+      busMarker = L.marker(routeCoords[0], { icon: createBusIcon() }).addTo(map);
+      try { map.fitBounds(routeLine.getBounds(), {padding:[40,40]}); } catch(e){}
+    }
+
+    // --- simulation helpers (unchanged) ---
+    function haversineMeters(lat1, lon1, lat2, lon2){
+      const toRad = x => x*Math.PI/180;
+      const R = 6371000;
+      const dLat = toRad(lat2-lat1), dLon = toRad(lon2-lon1);
+      const a = Math.sin(dLat/2)**2 + Math.cos(toRad(lat1))*Math.cos(toRad(lat2))*Math.sin(dLon/2)**2;
+      return 2*R*Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+    }
+
+    let segLens = [], cum = [0], totalRouteDist = 0;
+    function buildSegments(route){
+      segLens = []; cum = [0]; totalRouteDist = 0;
+      for (let i=0;i<route.length-1;i++){
+        const a = route[i], b = route[i+1];
+        const d = haversineMeters(a[0],a[1], b[0], b[1]);
+        segLens.push(d);
+        totalRouteDist += d;
+        cum.push(totalRouteDist);
+      }
+    }
+    function getPointAtDistance(d){
+      if (d <= 0) return routeCoords[0];
+      if (d >= totalRouteDist) return routeCoords[routeCoords.length-1];
+      let lo=0, hi=cum.length-1;
+      while (lo < hi) {
+        const mid = Math.floor((lo+hi)/2);
+        if (cum[mid] <= d && d <= cum[mid+1]) { lo = mid; break; }
+        if (cum[mid] < d) lo = mid+1; else hi = mid-1;
+      }
+      const i = Math.max(0, Math.min(lo, cum.length-2));
+      const segStartDist = cum[i];
+      const segLen = segLens[i] || 1;
+      const t = (d - segStartDist) / segLen;
+      const a = routeCoords[i], b = routeCoords[i+1];
+      const lat = a[0] + (b[0]-a[0]) * t;
+      const lng = a[1] + (b[1]-a[1]) * t;
+      return [lat, lng];
+    }
+
+    // sim state
+    let simTimer = null;
+    let passengerCount = 0;
+    function updatePassUI(){ passCountEl.innerText = passengerCount; }
+    const tickMs = 80;
+    let simState = { posDist: 0, speedKmph: 120, pausedAtStation: null, isRunning: false, startedMoving: false };
+    const writeThrottleMs = 700; let lastWriteTs = 0;
+    const stationPauseThresholdMeters = 60; const stationLeaveBuffer = 50;
+    function rebuildRouteSegments(){ buildSegments(routeCoords); }
+
+    async function startSmoothSimulation(passedBusId){
+      const chosenBusId = passedBusId || (busIdEl.value || (busSelectEl && busSelectEl.value));
+      if (!chosenBusId) { alert('No bus selected'); return; }
+
+      if (db) try { await setDoc(doc(db,'buses',chosenBusId), { busId: chosenBusId, routeId: routeSelectEl.value }, { merge:true }); } catch(e){}
+      if (db) await ensureStationsForAllRoutes().catch(()=>{});
+      passengerCount = 0; updatePassUI();
+      simState.posDist = 0; simState.isRunning = true; simState.pausedAtStation = null; simState.startedMoving = false;
+      try { routeCoords = routeLine.getLatLngs().map(p => [p.lat, p.lng]); } catch(e){}
+      rebuildRouteSegments();
+      statusEl.innerText = 'Sharing (Sim)';
+      if (simTimer) clearInterval(simTimer);
+      simTimer = setInterval(simTick, tickMs);
+    }
+
+    async function simTick(){
+      try {
+        if (!simState.isRunning) return;
+        if (!routeCoords || routeCoords.length < 2) return;
+        const speedMs = (simState.speedKmph * 1000) / 3600;
+        const metersPerTick = speedMs * (tickMs/1000);
+        simState.posDist += metersPerTick;
+        if (simState.posDist > totalRouteDist){ simState.posDist = totalRouteDist; simState.isRunning = false; statusEl.innerText = 'Route finished'; if (simTimer) clearInterval(simTimer); return; }
+        const pos = getPointAtDistance(simState.posDist);
+        try { busMarker.setLatLng(pos); } catch(e){}
+        if (!simState.startedMoving && simState.posDist > 10) simState.startedMoving = true;
+
+        const now = Date.now();
+        if (db && now - lastWriteTs > writeThrottleMs) {
+          lastWriteTs = now;
+          try {
+            await setDoc(doc(db,'locations', busIdEl.value || 'BUS_1'), { lat: pos[0], lng: pos[1], timestamp: now, passengers: passengerCount, routeId: routeSelectEl.value }, { merge:true });
+          } catch(e){ console.warn('write loc failed', e); }
+        }
+
+        for (const s of currentRoute.stations) {
+          const d = haversineMeters(pos[0], pos[1], s.lat, s.lng);
+          if (d < stationPauseThresholdMeters && simState.pausedAtStation !== s.id && simState.startedMoving) {
+            pauseAtStation(s, busIdEl.value || 'BUS_1');
+            return;
+          }
+        }
+      } catch(err){ console.error('simTick error', err); }
+    }
+
+    function pauseAtStation(station, busId){
+      simState.isRunning = false; simState.pausedAtStation = station.id;
+      statusEl.innerText = `Stopped at ${station.name}`;
+      stationActionsEl.innerHTML = `
+        <div style="font-weight:700;color:var(--text)">${station.name}</div>
+        <div style="margin-top:8px;display:flex;gap:8px">
+          <button id="boardBtn" class="primary-btn" style="flex:1">Board All</button>
+          <button id="alightBtn" class="ghost" style="flex:1">Alight -1</button>
+        </div>
+        <div style="margin-top:10px;display:flex;gap:8px">
+          <button id="departBtn" class="primary-btn" style="flex:1">Depart</button>
+        </div>
+      `;
+      document.getElementById('boardBtn').onclick = async () => {
+        try {
+          if (!db) { alert('No Firestore — offline'); return; }
+          const sRef = doc(db,'stations',station.id);
+          const snap = await getDoc(sRef);
+          const waiting = snap.exists() ? (snap.data().waitingCount || 0) : 0;
+          passengerCount += waiting; updatePassUI();
+          await updateDoc(sRef, { waitingCount: 0 });
+          await setDoc(doc(db,'locations',busId), { passengers: passengerCount, timestamp: Date.now(), routeId: routeSelectEl.value }, { merge:true });
+        } catch(e){ console.error('board error', e); alert('Board failed'); }
+      };
+      document.getElementById('alightBtn').onclick = async () => {
+        passengerCount = Math.max(0, passengerCount - 1); updatePassUI();
+        if (db) try { await setDoc(doc(db,'locations',busId), { passengers: passengerCount, timestamp: Date.now(), routeId: routeSelectEl.value }, { merge:true }); } catch(e){}
+      };
+      document.getElementById('departBtn').onclick = () => {
+        simState.posDist = Math.min(totalRouteDist, simState.posDist + stationLeaveBuffer);
+        simState.pausedAtStation = null; simState.isRunning = true; simState.startedMoving = true;
+        statusEl.innerText = 'Sharing (Sim)';
+        stationActionsEl.innerHTML = '— no station reached yet —';
+        if (!simTimer) simTimer = setInterval(simTick, tickMs);
+      };
+      try { map.panTo([station.lat, station.lng]); } catch(e){}
+    }
+
+    function stopAll(){
+      if (simTimer) { clearInterval(simTimer); simTimer = null; }
+      simState.isRunning = false; simState.pausedAtStation = null;
+      statusEl.innerText = 'Stopped';
+    }
+
+    // GPS mode
+    let watchId = null;
+    function startGPS(chosenBusId){
+      if (!navigator.geolocation){ alert('Geolocation not supported'); return; }
+      if (watchId) navigator.geolocation.clearWatch(watchId);
+      statusEl.innerText = 'Sharing (GPS)';
+      watchId = navigator.geolocation.watchPosition(async (p)=>{
+        const lat = p.coords.latitude, lng = p.coords.longitude;
+        try { if (!map) createMapIfNeeded(); busMarker.setLatLng([lat,lng]); } catch(e){}
+        if (db) {
+          await setDoc(doc(db,'locations', chosenBusId || (busIdEl.value || 'BUS_1')), { lat, lng, timestamp: Date.now(), routeId: routeSelectEl.value }, { merge:true }).catch(()=>{});
+        }
+        for (const s of currentRoute.stations) if (haversineMeters(lat,lng,s.lat,s.lng) < stationPauseThresholdMeters) { pauseAtStation(s,chosenBusId); break; }
+      }, err => { console.error('gps err', err); alert('GPS error: '+err.message); }, { enableHighAccuracy:true, maximumAge:2000, timeout:10000 });
+      window._gpsWatchId = watchId;
+    }
+
+    // Firestore & Auth init
+    let auth=null, db=null;
+    try {
+      const app = initializeApp(firebaseConfig);
+      auth = getAuth(app);
+      db = getFirestore(app);
+      console.log('Firebase initialized (auth/db created if available).');
+    } catch(e){ console.warn('Firebase init failed', e); auth=null; db=null; }
+
+    async function ensureStationsForAllRoutes(){
+      if (!db) return;
+      for (const r of ROUTES){
+        for (const s of r.stations){
+          try { await setDoc(doc(db,'stations',s.id), { id:s.id, name:s.name, lat:s.lat, lng:s.lng, routeId: r.id, waitingCount: 0 }, { merge:true }); }
+          catch(e){}
+        }
+      }
+    }
+
+    // If auth state changes, we'll try to use driver mapping — UI is visible immediately
+    if (auth) {
+      onAuthStateChanged(auth, async (user) => {
+        if (user){
+          try {
+            const drvRef = doc(db, 'drivers', user.uid);
+            const snap = await getDoc(drvRef);
+            if (!snap.exists()){
+              console.warn('Driver mapping not found for uid', user.uid);
+            } else {
+              const data = snap.data();
+              if (data.routeId){
+                routeSelectEl.value = data.routeId;
+                routeSelectEl.disabled = true;
+                const rObj = ROUTES.find(r=>r.id===data.routeId) || ROUTES[0];
+                resetRouteOnMap(rObj);
+                populateBusSelect(data.routeId);
+              }
+              if (data.busId){
+                busIdEl.value = data.busId;
+                busSelectEl.value = data.busId;
+                busSelectEl.disabled = true;
+              }
+            }
+          } catch(e){ console.warn('auth mapping load err', e); }
+        }
+      });
+    }
+
+    // wire main controls
+    startSimBtn.onclick = () => startSmoothSimulation(busIdEl.value || (busSelectEl && busSelectEl.value) || 'BUS_1');
+    useGpsBtn.onclick = () => startGPS(busIdEl.value || (busSelectEl && busSelectEl.value) || 'BUS_1');
+    stopAllBtn.onclick = stopAll;
+    incPBtn.onclick = async () => { passengerCount++; updatePassUI(); if (db) try { await setDoc(doc(db,'locations',busIdEl.value || 'BUS_1'), { passengers: passengerCount, timestamp: Date.now(), routeId: routeSelectEl.value }, { merge:true }); } catch(e){} };
+    decPBtn.onclick = async () => { passengerCount=Math.max(0,passengerCount-1); updatePassUI(); if (db) try { await setDoc(doc(db,'locations',busIdEl.value || 'BUS_1'), { passengers: passengerCount, timestamp: Date.now(), routeId: routeSelectEl.value }, { merge:true }); } catch(e){} };
+    setSpeedBtn.onclick = () => { const v = Number(speedInput.value) || 30; simState.speedKmph = Math.max(5, Math.min(500, v)); };
+
+    // route change: redraw
+    routeSelectEl.onchange = () => {
+      const rid = routeSelectEl.value;
+      const routeObj = ROUTES.find(r=>r.id===rid) || ROUTES[0];
+      resetRouteOnMap(routeObj);
+      populateBusSelect(rid);
+    };
+
+    busSelectEl.onchange = () => { busIdEl.value = busSelectEl.value; };
+
+    // theme / dark toggle — also switches the tile layer
+    function setDarkMode(enabled){
+      if (enabled){ document.body.classList.add('dark'); darkSwitch.classList.add('on'); darkSwitch.setAttribute('aria-checked','true'); localStorage.setItem('driverDark','1'); }
+      else { document.body.classList.remove('dark'); darkSwitch.classList.remove('on'); darkSwitch.setAttribute('aria-checked','false'); localStorage.removeItem('driverDark'); }
+      updateBaseLayerForTheme();
+      setTimeout(()=>{ try{ document.querySelectorAll('.leaflet-tooltip').forEach(t => t.classList.add('my-tooltip')); }catch(e){} },60);
+    }
+    darkSwitch.addEventListener('click', ()=> setDarkMode(!document.body.classList.contains('dark')));
+
+    // if user had dark mode set, initialize via setDarkMode so layers update
+    if (localStorage.getItem('driverDark')) setDarkMode(true);
+
+    // center map button
+    refreshBtn.onclick = () => { try { if (map && routeLine) map.fitBounds(routeLine.getBounds(), {padding:[40,40]}); } catch(e){} };
+
+    // initialize: show main UI and prepare map
+    (async ()=>{
+      if (mainPage) mainPage.style.display = 'block';
+      routeSelectEl.value = ROUTES[0].id;
+      populateBusSelect(ROUTES[0].id);
+      if (busSelectEl.options.length) { busSelectEl.selectedIndex = 0; busIdEl.value = busSelectEl.value; }
+      createMapIfNeeded();
+      (async ()=>{
+        const r = await fetchRoadRoute(currentRoute.stations.map(s=>[s.lat,s.lng]));
+        if (r && r.length>2) {
+          try { if (routeLine) map.removeLayer(routeLine); } catch(e){}
+          routeCoords = r;
+          routeLine = L.polyline(routeCoords, { color:getComputedStyle(document.documentElement).getPropertyValue('--route-color').trim() || '#60a5fa', weight:5, opacity:0.95 }).addTo(map);
+          map.fitBounds(routeLine.getBounds(), {padding:[40,40]});
+          rebuildRouteSegments();
+        } else {
+          routeCoords = currentRoute.stations.map(s => [s.lat,s.lng]);
+          rebuildRouteSegments();
+        }
+      })();
+    })();
+
+    // signOut support (if auth present)
+    signOutBtn.onclick = async () => { if (!auth) return alert('No auth provider available'); try { await fbSignOut(auth); alert('Signed out'); } catch(e){ console.warn('signout err', e); alert('Sign-Out failed'); } };
+
+  </script>
+</body>
+</html>
